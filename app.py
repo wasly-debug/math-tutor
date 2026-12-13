@@ -426,5 +426,8 @@ with gr.Blocks(title="رفيقك في الرياضيات - سلوم", theme=gr.t
     new_page_btn.click(reset_for_new_page, None, [extracted_question_display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, display, confirm_question_btn, image_input, question_number_input])
 
 # إعدادات التشغيل السحابي
+import os
+
 if __name__ == "__main__":
-    demo.launch()
+    port = int(os.environ.get("PORT", 7860))
+    demo.launch(server_name="0.0.0.0", server_port=port)
