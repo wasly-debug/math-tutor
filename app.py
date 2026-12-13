@@ -57,18 +57,15 @@ system_prompt = """
 
 # --- دوال التنظيف والتحويل ---
 def force_arabic_numbers(text):
-    """تحويل أي رقم إنجليزي إلى عربي لتوحيد القراءة"""
     if not isinstance(text, str): return text
     return text.translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩'))
 
 def format_text_rtl(text):
-    """تنسيق النص ليدعم المقارنة بمسافات واضحة والأرقام العربية"""
     if not isinstance(text, str): return text
     text = force_arabic_numbers(text)
-    # تكبير المسافات حول كلمة "مقابل" أو علامة ">" أو "<"
+    # تكبير المسافات حول "مقابل" أو علامات المقارنة
     text = text.replace("مقابل", "   مقابل   ")
     text = text.replace(">", "   >   ").replace("<", "   <   ")
-    # إضافة مسافات داخل الأقواس لتبرز الكسور
     text = re.sub(r'\(([^)]+)\)', r'( \1 )', text)
     return text
 
@@ -103,7 +100,7 @@ def ask_deepseek_vision(image_path, grade="4", question_number=""):
         if search_num:
             prompt_text += (
                 f"⚠️ ابحث في الصورة بدقة عن السؤال رقم {search_num} فقط. "
-                f"تجاهل أي رقم آخر يظهر في الصورة. اقرأ الكسور والأرقام كما هي. "
+                f"تجاهل أي رقم آخر. اقرأ الكسور والأرقام كما هي. "
                 f"أعد النص الكامل للسؤال فقط دون رقمه."
             )
         
@@ -134,7 +131,7 @@ def compress_image(image_path):
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
-    # تحويل الكسور إلى كلمات مفهومة للنطق
+    # نطق الكسور بالترتيب (من اليمين لليسار في حالة المقارنة)
     text = text.replace("1/2", "نصف").replace("1/4", "ربع").replace("3/4", "ثلاثة أرباع")
     text = text.replace("مقابل", " مقارنة بـ ")
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
@@ -226,9 +223,23 @@ def check_answer(choice_index):
     options = screen.get("options", [])
     
     if options[choice_index].get("is_correct"):
-        # ✅ التعزيز الصوتي عند الإجابة الصحيحة
-        success_audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
-        return render_screen(current_index + 1)
+        # التعزيز الصوتي
+        audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
+        
+        # إذا كانت هذه آخر خطوة، أظهر شاشة النهاية مع الصوت
+        if current_index + 1 >= len(screens):
+            final_ans = format_text_rtl(current_data.get("final_answer", ""))
+            return (
+                f"🎉 **اكتمل الحل!**\n\n**الإجابة النهائية:** {final_ans}",
+                gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
+                gr.update(visible=True, value=audio), # تشغيل صوت "أحسنت"
+                gr.update(visible=False), 
+                gr.update(visible=True),  
+                gr.update(visible=True)   
+            )
+        else:
+            # الانتقال للخطوة التالية
+            return render_screen(current_index + 1)
     else:
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
         if current_help_level < 5: current_help_level += 1
@@ -258,7 +269,7 @@ def reset_for_new_page():
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
-button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; font-size: 22px !important; padding: 15px !important; letter-spacing: 2px !important;} /* تكبير الخط والمسافات */
+button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; font-size: 22px !important; padding: 15px !important; letter-spacing: 2px !important;}
 .gr-audio { display: none !important; }
 """
 
