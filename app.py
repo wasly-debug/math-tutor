@@ -132,7 +132,6 @@ def compress_image(image_path):
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
-    # نطق الكسور بالترتيب (من اليمين لليسار في حالة المقارنة)
     text = text.replace("1/2", "نصف").replace("1/4", "ربع").replace("3/4", "ثلاثة أرباع")
     text = text.replace("مقابل", " مقارنة بـ ")
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
@@ -275,4 +274,67 @@ button { direction: rtl !important; border-radius: 12px !important; font-weight:
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
-    gr.Mark
+    gr.Markdown(
+        """
+        <div style="text-align: center; line-height: 1.6;">
+            <h3 style="margin-bottom: 0;">المملكة العربية السعودية</h3>
+            <h4 style="margin: 0;">وزارة التعليم</h4>
+            <h5 style="margin: 0;">الإدارة العامة للتعليم بجازان</h5>
+            <h5 style="margin: 0; color: #4b5563;">مدرسة أبو الجهوة الابتدائية</h5>
+            <p style="margin-top: 10px; font-weight: bold; color: #1d4ed8;">فكرة وتصميم معلم الرياضيات / محمد واصلي</p>
+            <hr style="border: 1px solid #e5e7eb; margin: 15px 0;">
+        </div>
+        """
+    )
+    
+    gr.Markdown("### 📸 ارفع صورة سؤال من كتابك وانتظر ظهور الصورة لتحديد السؤال المطلوب")
+
+    with gr.Row():
+        image_input = gr.Image(label="📸 صورة صفحة الكتاب", type="filepath", sources=["upload"])
+        with gr.Column():
+            question_number_input = gr.Textbox(label="🔢 رقم السؤال المطلوب (عربي أو إنجليزي)", placeholder="مثال: 5 أو ٥")
+            process_image_btn = gr.Button("🔍 استخراج السؤال وعرضه", variant="primary")
+            extracted_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
+            confirm_question_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
+
+    display = gr.Markdown(label="السؤال")
+
+    with gr.Row():
+        opt0 = gr.Button("", visible=False, variant="secondary")
+        opt1 = gr.Button("", visible=False, variant="secondary")
+    with gr.Row():
+        opt2 = gr.Button("", visible=False, variant="secondary")
+        opt3 = gr.Button("", visible=False, variant="secondary")
+
+    audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=True) 
+
+    with gr.Row():
+        help_btn = gr.Button("🆘 ساعدني", visible=False, variant="secondary")
+        same_page_btn = gr.Button("🔄 تدريب جديد (نفس الصفحة)", visible=False, variant="secondary")
+        new_page_btn = gr.Button("🆕 سؤال جديد (صفحة أخرى)", visible=False, variant="secondary")
+
+    def extract_question(image_path, question_number):
+        if not image_path: return "⚠️ لم يتم رفع صورة.", gr.update(visible=False)
+        try:
+            img_path = image_path if isinstance(image_path, str) else image_path.name
+            compressed = compress_image(img_path)
+            extracted = ask_deepseek_vision(compressed, "4", question_number)
+            if "❌" in extracted or "خطأ" in extracted: return extracted, gr.update(visible=False)
+            return extracted, gr.update(visible=True)
+        except Exception as e:
+            return f"❌ خطأ: {str(e)}", gr.update(visible=False)
+
+    process_image_btn.click(extract_question, [image_input, question_number_input], [extracted_question_display, confirm_question_btn])
+    confirm_question_btn.click(process_question, [extracted_question_display], [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
+    
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
+    
+    help_btn.click(use_help, None, [feedback := gr.Markdown(visible=False), audio_output])
+    same_page_btn.click(reset_for_new_same_page, None, [opt0, opt1, opt2, opt3, audio_output, help_btn, same_page_btn, new_page_btn, question_number_input])
+    new_page_btn.click(reset_for_new_page, None, [extracted_question_display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, display, confirm_question_btn, image_input, question_number_input])
+
+if __name__ == "__main__":
+    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
