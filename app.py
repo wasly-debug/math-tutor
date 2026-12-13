@@ -24,11 +24,9 @@ system_prompt = """
 
 ## 🚫 قاعدة النطاق الصارمة
 1. أنت مختص فقط في الرياضيات المدرسية.
-2. إذا سأل الطالب عن أي موضوع آخر (علوم، تاريخ، دين، دردشة)، اعتذر بلطف واختصار شديد، وقل له: "عذراً، أنا مساعد الرياضيات فقط. هل لديك سؤال رياضي؟"
-3. التزم باللهجة العربية الفصحى المبسطة أو السعودية البيضاء.
+2. إذا سأل الطالب عن أي موضوع آخر، اعتذر بلطف واختصار: "عذراً، أنا مساعد الرياضيات فقط. هل لديك سؤال رياضي؟"
 
 ## 📤 صيغة الإخراج (JSON فقط)
-يجب أن يكون الرد بصيغة JSON صالحة فقط، بدون أي نصوص إضافية خارجها.
 البنية المطلوبة:
 {
   "analysis": { "topic": "الموضوع", "grade_fit": "الصف" },
@@ -36,7 +34,7 @@ system_prompt = """
     {
       "step": 1,
       "display_text": "نص السؤال",
-      "voice_script": "النص المنطوق",
+      "voice_script": "النص المنطوق (بدون رموز)",
       "options": [
         {"label": "خيار ١", "is_correct": false},
         {"label": "خيار ٢", "is_correct": true}
@@ -48,12 +46,13 @@ system_prompt = """
       "help_5": "تلميح ٥"
     }
   ],
-  "final_answer": "الإجابة النهائية للسؤال (نص واضح ومختصر)"
+  "final_answer": "الإجابة النهائية للسؤال"
 }
 
-## 🔢 قواعد الرياضيات
-- الأرقام: عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
-- اقرأ المعادلات من اليمين لليسار.
+## 🔢 قواعد الرياضيات (مهم جداً)
+1. **الكسور**: يجب كتابتها بصيغة LaTeX لكي تظهر مكدسة (البسط فوق المقام). استخدم هذا الشكل: `\frac{2}{3}` وليس `2/3`.
+2. **الأرقام**: عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
+3. **المعادلات**: تُقرأ من اليمين لليسار.
 """
 
 # --- دوال مساعدة ---
@@ -84,9 +83,16 @@ def ask_deepseek_vision(image_path, grade="4", question_number=""):
             image_data = base64.b64encode(f.read()).decode("utf-8")
 
         search_num = question_number.translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩')).strip()
-        prompt_text = f"هذه صورة من كتاب رياضيات للصف {grade}."
+        
+        # تعليمات صارمة جداً للرؤية
+        prompt_text = f"هذه صورة من كتاب رياضيات للصف {grade}. "
         if search_num:
-            prompt_text += f" اقرأ التدريب رقم {search_num} فقط لا غير. ⚠️ ممنوع قراءة أي تدريب آخر. اقرأ الأرقام والوحدات كما هي (ممنوع تحويل الوحدات). أعد النص فقط."
+            prompt_text += (
+                f"⚠️ ابحث في الصورة بدقة شديدة عن السؤال الذي يبدأ بالرقم {search_num} فقط. "
+                f"تجاهل أي رقم آخر. لا تخلط بين السؤال ورقم السؤال. "
+                f"اقرأ الأرقام والوحدات كما هي تماماً (ممنوع تحويل الوحدات). "
+                f"أعد النص الكامل للسؤال فقط دون رقمه."
+            )
         
         response = client.chat.completions.create(
             model="deepseek-flash",
@@ -106,15 +112,17 @@ def compress_image(image_path):
         img_path = image_path if isinstance(image_path, str) else image_path.name
         img = Image.open(img_path)
         if img.mode in ("RGBA", "P"): img = img.convert("RGB")
-        img.thumbnail((800, 800))
+        img.thumbnail((1000, 1000)) # زيادة الدقة قليلاً لقراءة الأرقام
         temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-        img.save(temp_file.name, "JPEG", quality=85)
+        img.save(temp_file.name, "JPEG", quality=90)
         return temp_file.name
     except: return None
 
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
-    replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", "إن شاء الله": "", "ما شاء الله": ""}
+    # تنظيف رموز LaTeX قبل النطق
+    text = re.sub(r'\\frac\{(.*?)\}\{(.*?)\}', r'\1 على \2', text)
+    replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي "}
     for sym, word in replacements.items(): text = text.replace(sym, word)
     return text.strip()
 
@@ -147,7 +155,6 @@ def render_screen(index):
     global current_data, current_index, current_help_level
     screens = current_data.get("screens", [])
     
-    # إذا انتهت الشاشات (اكتمل الحل)
     if index >= len(screens):
         final_ans = current_data.get("final_answer", "تم الانتهاء من الحل.")
         msg = f"الإجابة النهائية هي: {final_ans}"
@@ -186,7 +193,6 @@ def process_question(question):
         raw = ask_deepseek(question, "4")
         cleaned = clean_json(raw)
         
-        # إذا كان النموذج رد بنص عادي (اعتذار)
         if not cleaned.startswith("{"):
             return cleaned, *([gr.update(visible=False)] * 4), gr.update(visible=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False)
             
@@ -240,10 +246,11 @@ body, .gradio-container { direction: rtl !important; text-align: right !importan
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
 button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; }
 .gr-audio { display: none !important; }
+/* تنسيق الكسور في Gradio */
+.katex { font-size: 1.2em !important; }
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
-    # --- البيانات الثابتة أعلى الصفحة ---
     gr.Markdown(
         """
         <div style="text-align: center; line-height: 1.6;">
@@ -267,7 +274,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
             extracted_question_display = gr.Textbox(label="السؤال المستخرج (يمكنك تعديله)", interactive=True, lines=4)
             confirm_question_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
 
-    display = gr.Textbox(label="السؤال", interactive=False, lines=4)
+    # تم تغيير النص إلى Markdown لدعم عرض الكسور بشكل صحيح
+    display = gr.Markdown(label="السؤال")
 
     with gr.Row():
         opt0 = gr.Button("", visible=False, variant="secondary")
@@ -302,7 +310,7 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
     opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
     
-    help_btn.click(use_help, None, [feedback := gr.Textbox(visible=False), audio_output])
+    help_btn.click(use_help, None, [feedback := gr.Markdown(visible=False), audio_output])
     same_page_btn.click(reset_for_new_same_page, None, [opt0, opt1, opt2, opt3, audio_output, help_btn, same_page_btn, new_page_btn, question_number_input])
     new_page_btn.click(reset_for_new_page, None, [extracted_question_display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, display, confirm_question_btn, image_input, question_number_input])
 
