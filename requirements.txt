@@ -1,0 +1,5 @@
+gradio
+openai
+edge-tts
+python-dotenv
+Pillow
