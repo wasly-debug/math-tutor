@@ -429,5 +429,8 @@ with gr.Blocks(title="رفيقك في الرياضيات - سلوم", theme=gr.t
 import os
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 7860))
-    demo.launch(server_name="0.0.0.0", server_port=port)
+  import os
+
+if __name__ == "__main__":
+    demo.queue()
+    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
