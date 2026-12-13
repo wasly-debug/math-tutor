@@ -18,6 +18,7 @@ if not api_key:
 
 client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
+# --- الـ Prompt المعدل ---
 system_prompt = """
 أنت معلم رياضيات ذكي وودود لطلاب المرحلة الابتدائية (الصفوف ٤-٦).
 
@@ -48,10 +49,38 @@ system_prompt = """
   "final_answer": "الإجابة النهائية للسؤال"
 }
 
-## 🔢 قواعد الرياضيات (إلزامية)
-1. **الكسور**: يُفضل بشدة استخدام صيغة LaTeX المكدسة مثل \frac{3}{4} بدلاً من 3/4.
-2. **الأرقام**: عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
+## 🔢 قواعد الرياضيات (مهم جداً)
+1. **الكسور**: ممنوع استخدام صيغة LaTeX (ممنوع \frac). اكتب الكسور بالشكل العادي هكذا: 3/4 أو 5/6.
+2. **المقارنة**: إذا كان السؤال يقارن بين كسرين، اكتب الخيارات بهذا الشكل: ( 3/4 ) مقابل ( 5/6 )، مع ترك مسافة واضحة.
+3. **الأرقام**: عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
 """
+
+# --- دوال التحويل والعرض ---
+def format_fraction_for_ui(text):
+    """تحول الكسور المائلة (مثل 3/4) إلى رموز كسور جاهزة (مثل ¾) لتسهيل القراءة"""
+    if not isinstance(text, str):
+        return text
+    # قاموس للرموز الشائعة
+    fraction_map = {
+        "1/2": "½", "1/3": "⅓", "2/3": "⅔", 
+        "1/4": "¼", "3/4": "¾", "1/5": "⅕", 
+        "2/5": "⅖", "3/5": "⅗", "4/5": "⅘",
+        "1/6": "⅙", "5/6": "⅚", "1/8": "⅛", "3/8": "⅜"
+    }
+    
+    # استبدال الرموز العربية بالإنكليزية للبحث في القاموس
+    arabic_to_eng = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
+    text_search = text.translate(arabic_to_eng)
+    
+    for frac, symbol in fraction_map.items():
+        if frac in text_search:
+            # استبدال الرمز مع الحفاظ على المسافات
+            text = text.replace(frac, symbol)
+            # استبدال النسخة العربية إذا وجدت
+            arabic_frac = frac.translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩'))
+            text = text.replace(arabic_frac, symbol)
+            
+    return text
 
 def clean_json(raw):
     raw = raw.strip()
@@ -83,9 +112,9 @@ def ask_deepseek_vision(image_path, grade="4", question_number=""):
         prompt_text = f"هذه صورة من كتاب رياضيات للصف {grade}. "
         if search_num:
             prompt_text += (
-                f"⚠️ ابحث في الصورة بدقة عن السؤال رقم {search_num} فقط. "
-                f"تجاهل أي رقم آخر يظهر في الصورة (مثل أرقام الأسئلة الأخرى). "
-                f"اقرأ النص والكسور كما هي مكتوبة تماماً في السؤال المطلوب. "
+                f"⚠️ ابحث في الصورة بدقة شديدة عن السؤال الذي يبدأ بالرقم {search_num} فقط. "
+                f"تجاهل تماماً أي رقم آخر يظهر في الصورة. "
+                f"اكتب الكسور بالشكل العادي (مثل 3/4) وليس LaTeX. "
                 f"أعد النص الكامل للسؤال فقط دون رقمه."
             )
         
@@ -115,7 +144,7 @@ def compress_image(image_path):
 
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
-    text = re.sub(r'\\frac\{(.*?)\}\{(.*?)\}', r'\1 على \2', text)
+    text = text.replace("1/2", "نصف").replace("1/4", "ربع").replace("3/4", "ثلاثة أرباع")
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي "}
     for sym, word in replacements.items(): text = text.replace(sym, word)
     return text.strip()
@@ -139,7 +168,9 @@ def get_options_buttons(screen):
     options = screen.get("options", [])
     buttons = []
     for i, opt in enumerate(options[:4]):
-        buttons.append(gr.update(value=opt.get("label", ""), visible=True))
+        # تحويل الكسر إلى رمز للعرض
+        label = format_fraction_for_ui(opt.get("label", ""))
+        buttons.append(gr.update(value=label, visible=True))
     for i in range(len(options), 4):
         buttons.append(gr.update(value="", visible=False))
     return buttons
@@ -149,7 +180,7 @@ def render_screen(index):
     screens = current_data.get("screens", [])
     
     if index >= len(screens):
-        final_ans = current_data.get("final_answer", "تم الانتهاء من الحل.")
+        final_ans = format_fraction_for_ui(current_data.get("final_answer", "تم الانتهاء من الحل."))
         msg = f"الإجابة النهائية هي: {final_ans}"
         audio = text_to_speech_edge(msg)
         return (
@@ -164,7 +195,7 @@ def render_screen(index):
     screen = screens[index]
     current_index = index
     current_help_level = 1
-    display = screen.get("display_text", "")
+    display = format_fraction_for_ui(screen.get("display_text", ""))
     voice = screen.get("voice_script", "")
     audio = text_to_speech_edge(voice)
     opt_updates = get_options_buttons(screen)
@@ -208,7 +239,7 @@ def check_answer(choice_index):
     if options[choice_index].get("is_correct"):
         return render_screen(current_index + 1)
     else:
-        help_text = screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية.")
+        help_text = format_fraction_for_ui(screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
         if current_help_level < 5: current_help_level += 1
         audio = text_to_speech_edge(help_text)
         return f"❌ ليس تمامًا. {help_text}", *([gr.update(visible=True)] * 4), gr.update(visible=True, value=audio), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False)
@@ -218,7 +249,7 @@ def use_help():
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
         return "لا يوجد سؤال حالي.", gr.update(visible=False)
-    help_text = screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية.")
+    help_text = format_fraction_for_ui(screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
     if current_help_level < 5: current_help_level += 1
     audio = text_to_speech_edge(help_text)
     return help_text, gr.update(visible=True, value=audio)
@@ -236,9 +267,8 @@ def reset_for_new_page():
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
-button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; }
+button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; font-size: 20px !important; padding: 15px !important;} /* تكبير الأزرار */
 .gr-audio { display: none !important; }
-.katex { font-size: 1.3em !important; }
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
