@@ -14,12 +14,13 @@ import base64
 from datetime import datetime
 from PIL import Image
 
-# قراءة المفتاح من متغيرات البيئة (التي سنضعها في Render)
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
-    raise ValueError("لم يتم العثور على مفتاح API.")
+    raise ValueError("لم يتم العثور على مفتاح API. تأكد من إعداداته في Render.")
 
 client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+
+PROGRESS_FILE = "student_progress.csv"
 
 system_prompt = """
 أنت "سلوم"، معلم رياضيات سعودي ودود لطلاب الابتدائي (الصفوف ٤-٦).
@@ -99,7 +100,9 @@ def compress_image(image_path, max_size=800):
     if not image_path:
         return None
     try:
-        img = Image.open(image_path)
+        # دعم أنواع مختلفة من المدخلات في Render
+        img_path = image_path if isinstance(image_path, str) else image_path.name
+        img = Image.open(img_path)
         if img.mode in ("RGBA", "P"):
             img = img.convert("RGB")
         img.thumbnail((max_size, max_size))
@@ -108,7 +111,7 @@ def compress_image(image_path, max_size=800):
         return temp_file.name
     except Exception as e:
         print(f"خطأ في ضغط الصورة: {e}")
-        return image_path
+        return None
 
 def clean_json(raw):
     raw = raw.strip()
@@ -148,15 +151,10 @@ def ask_deepseek_vision(image_path, grade="4", question_number=""):
                 f"اقرأ رأس السؤال الرئيسي، ثم اقرأ نص التدريب رقم {search_num} فقط. "
                 f"أعد النص الكامل (رأس السؤال + التدريب المطلوب فقط). "
                 f"⚠️ ممنوع تماماً قراءة أي تدريب آخر. الأرقام عربية."
-                f"⚠️ ممنوع تحويل الوحدات (إذا كتب ٦٠٠ سم، اكتب ٦٠٠ سم، لا تحولها إلى ٦ م). اقرأ النص كما هو."
+                f"⚠️ ممنوع تحويل الوحدات (إذا كتب ٦٠٠ سم، اكتب ٦٠٠ سم)."
             )
         else:
-            prompt_text = (
-                f"هذه صورة من كتاب رياضيات للصف {grade}. "
-                f"اقرأ رأس السؤال الرئيسي والتدريب الأول فقط. "
-                f"أعد النص الكامل (رأس السؤال + التدريب الأول). "
-                f"⚠️ اقرأ الأرقام بدقة، وممنوع تحويل الوحدات."
-            )
+            prompt_text = f"هذه صورة من كتاب رياضيات للصف {grade}. اقرأ رأس السؤال الرئيسي والتدريب الأول فقط."
 
         response = client.chat.completions.create(
             model="deepseek-flash",
@@ -172,7 +170,7 @@ def ask_deepseek_vision(image_path, grade="4", question_number=""):
         
         result = response.choices[0].message.content
         if not result:
-            return "❌ النموذج أعاد استجابة فارغة. جرب مرة أخرى."
+            return "❌ النموذج أعاد استجابة فارغة."
             
         return clean_extracted_text(result)
         
@@ -185,7 +183,7 @@ def clean_text_for_tts(text):
     text = remove_religious_phrases(text)
     emoji_pattern = re.compile(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', flags=re.UNICODE)
     text = emoji_pattern.sub(r'', text)
-    replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "✖": " ضرب ", "÷": " قسمة ", "=": " يساوي ", "≠": " لا يساوي ", "≤": " أصغر من أو يساوي ", "≥": " أكبر من أو يساوي "}
+    replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "✖": " ضرب ", "÷": " قسمة ", "=": " يساوي "}
     for sym, word in replacements.items():
         text = text.replace(sym, word)
     text = re.sub(r'[.]{2,}', '.', text)
@@ -402,13 +400,16 @@ with gr.Blocks(title="رفيقك في الرياضيات - سلوم", theme=gr.t
 
     def extract_question(image_path, question_number):
         if not image_path:
-            return "⚠️ لم يتم رفع صورة.", gr.update(visible=False)
+            return "⚠️ لم يتم رفع صورة. الرجاء رفع صورة أولاً.", gr.update(visible=False)
         try:
+            img_path = image_path if isinstance(image_path, str) else image_path.name
             arabic_question_number = convert_to_arabic_number(question_number)
-            compressed = compress_image(image_path)
+            compressed = compress_image(img_path)
             extracted = ask_deepseek_vision(compressed, "4", arabic_question_number)
+            
             if "❌" in extracted or "خطأ" in extracted or not extracted.strip():
                 return extracted if extracted.strip() else "❌ لم يتم التعرف على نص.", gr.update(visible=False)
+                
             return extracted, gr.update(visible=True)
         except Exception as e:
             return f"❌ خطأ: {str(e)}", gr.update(visible=False)
@@ -425,12 +426,6 @@ with gr.Blocks(title="رفيقك في الرياضيات - سلوم", theme=gr.t
     same_page_btn.click(reset_for_new_same_page, None, [opt0, opt1, opt2, opt3, audio_output, help_btn, same_page_btn, new_page_btn, question_number_input])
     new_page_btn.click(reset_for_new_page, None, [extracted_question_display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, display, confirm_question_btn, image_input, question_number_input])
 
-# إعدادات التشغيل السحابي
-import os
-
+# إعدادات التشغيل السحابي لـ Render
 if __name__ == "__main__":
-  import os
-
-if __name__ == "__main__":
-    demo.queue()
     demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
