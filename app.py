@@ -18,7 +18,6 @@ if not api_key:
 
 client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
-# --- الـ Prompt المعدل ---
 system_prompt = """
 أنت معلم رياضيات ذكي وودود لطلاب المرحلة الابتدائية (الصفوف ٤-٦).
 
@@ -50,19 +49,9 @@ system_prompt = """
 }
 
 ## 🔢 قواعد الرياضيات (إلزامية)
-1. **الكسور**: ممنوع استخدام الشرطة المائلة (/). يجب كتابتها حصراً بهذا الشكل: \frac{البسط}{المقام}.
+1. **الكسور**: يُفضل بشدة استخدام صيغة LaTeX المكدسة مثل \frac{3}{4} بدلاً من 3/4.
 2. **الأرقام**: عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
-3. **المعادلات**: تُقرأ من اليمين لليسار.
 """
-
-# --- دالة لإجبار الكسور على الشكل المكدس برمجياً ---
-def force_latex_fractions(text):
-    """تحول أي كسر مائل (مثل 3/4) إلى كسر مكدس (مثل \\frac{3}{4})"""
-    if not isinstance(text, str):
-        return text
-    # هذا التعبير يبحث عن رقم أو متغير، ثم /، ثم رقم أو متغير
-    pattern = r'(?<![\w\\{])(\d+|[a-zA-Z])\s*/\s*(\d+|[a-zA-Z])(?![\w}])'
-    return re.sub(pattern, r' \\frac{\1}{\2} ', text)
 
 def clean_json(raw):
     raw = raw.strip()
@@ -91,14 +80,12 @@ def ask_deepseek_vision(image_path, grade="4", question_number=""):
             image_data = base64.b64encode(f.read()).decode("utf-8")
 
         search_num = question_number.translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩')).strip()
-        
         prompt_text = f"هذه صورة من كتاب رياضيات للصف {grade}. "
         if search_num:
             prompt_text += (
-                f"⚠️ مهمتك الوحيدة: استخراج السؤال الذي يبدأ بالرقم {search_num} فقط. "
-                f"تجاهل تماماً أي رقم آخر يظهر في الصورة. "
-                f"الرقم {search_num} قد يكون ملوناً أو بجانبه قوس. "
-                f"اقرأ الكسور كما هي مكتوبة في الصورة. ممنوع تحويل الوحدات. "
+                f"⚠️ ابحث في الصورة بدقة عن السؤال رقم {search_num} فقط. "
+                f"تجاهل أي رقم آخر يظهر في الصورة (مثل أرقام الأسئلة الأخرى). "
+                f"اقرأ النص والكسور كما هي مكتوبة تماماً في السؤال المطلوب. "
                 f"أعد النص الكامل للسؤال فقط دون رقمه."
             )
         
@@ -120,7 +107,7 @@ def compress_image(image_path):
         img_path = image_path if isinstance(image_path, str) else image_path.name
         img = Image.open(img_path)
         if img.mode in ("RGBA", "P"): img = img.convert("RGB")
-        img.thumbnail((1200, 1200)) # زيادة الدقة جداً لقراءة الأرقام
+        img.thumbnail((1200, 1200))
         temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
         img.save(temp_file.name, "JPEG", quality=95)
         return temp_file.name
@@ -128,7 +115,6 @@ def compress_image(image_path):
 
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
-    # تحويل الكسر المكدس إلى نص منطوق
     text = re.sub(r'\\frac\{(.*?)\}\{(.*?)\}', r'\1 على \2', text)
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي "}
     for sym, word in replacements.items(): text = text.replace(sym, word)
@@ -145,7 +131,6 @@ def text_to_speech_edge(text):
         return asyncio.run(_generate())
     except: return None
 
-# --- حالة الجلسة ---
 current_data = {}
 current_index = 0
 current_help_level = 1
@@ -154,9 +139,7 @@ def get_options_buttons(screen):
     options = screen.get("options", [])
     buttons = []
     for i, opt in enumerate(options[:4]):
-        # إجبار الكسور في الخيارات
-        label = force_latex_fractions(opt.get("label", ""))
-        buttons.append(gr.update(value=label, visible=True))
+        buttons.append(gr.update(value=opt.get("label", ""), visible=True))
     for i in range(len(options), 4):
         buttons.append(gr.update(value="", visible=False))
     return buttons
@@ -166,7 +149,7 @@ def render_screen(index):
     screens = current_data.get("screens", [])
     
     if index >= len(screens):
-        final_ans = force_latex_fractions(current_data.get("final_answer", "تم الانتهاء من الحل."))
+        final_ans = current_data.get("final_answer", "تم الانتهاء من الحل.")
         msg = f"الإجابة النهائية هي: {final_ans}"
         audio = text_to_speech_edge(msg)
         return (
@@ -181,8 +164,7 @@ def render_screen(index):
     screen = screens[index]
     current_index = index
     current_help_level = 1
-    # إجبار الكسور في النص
-    display = force_latex_fractions(screen.get("display_text", ""))
+    display = screen.get("display_text", "")
     voice = screen.get("voice_script", "")
     audio = text_to_speech_edge(voice)
     opt_updates = get_options_buttons(screen)
@@ -226,7 +208,7 @@ def check_answer(choice_index):
     if options[choice_index].get("is_correct"):
         return render_screen(current_index + 1)
     else:
-        help_text = force_latex_fractions(screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
+        help_text = screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية.")
         if current_help_level < 5: current_help_level += 1
         audio = text_to_speech_edge(help_text)
         return f"❌ ليس تمامًا. {help_text}", *([gr.update(visible=True)] * 4), gr.update(visible=True, value=audio), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False)
@@ -236,7 +218,7 @@ def use_help():
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
         return "لا يوجد سؤال حالي.", gr.update(visible=False)
-    help_text = force_latex_fractions(screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
+    help_text = screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية.")
     if current_help_level < 5: current_help_level += 1
     audio = text_to_speech_edge(help_text)
     return help_text, gr.update(visible=True, value=audio)
@@ -251,13 +233,12 @@ def reset_for_new_page():
     current_data = {}; current_index = 0; current_help_level = 1
     return ("", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(value=None, visible=True), gr.update(value="", visible=True))
 
-# --- التصميم ---
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
 button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; }
 .gr-audio { display: none !important; }
-.katex { font-size: 1.3em !important; } /* تكبير حجم الكسور */
+.katex { font-size: 1.3em !important; }
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
@@ -281,7 +262,7 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         with gr.Column():
             question_number_input = gr.Textbox(label="🔢 رقم السؤال المطلوب (عربي أو إنجليزي)", placeholder="مثال: 5 أو ٥")
             process_image_btn = gr.Button("🔍 استخراج السؤال وعرضه", variant="primary")
-            extracted_question_display = gr.Textbox(label="السؤال المستخرج (تأكد من صحته، يمكنك تعديله يدوياً)", interactive=True, lines=4)
+            extracted_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
             confirm_question_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
 
     display = gr.Markdown(label="السؤال")
@@ -307,8 +288,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
             compressed = compress_image(img_path)
             extracted = ask_deepseek_vision(compressed, "4", question_number)
             if "❌" in extracted or "خطأ" in extracted: return extracted, gr.update(visible=False)
-            # إجبار الكسور على الشكل المكدس في النص المستخرج أيضاً
-            extracted = force_latex_fractions(extracted)
             return extracted, gr.update(visible=True)
         except Exception as e:
             return f"❌ خطأ: {str(e)}", gr.update(visible=False)
