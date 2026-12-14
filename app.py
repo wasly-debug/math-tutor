@@ -102,14 +102,38 @@ def ask_deepseek(question, grade="4"):
     )
     return response.choices[0].message.content
 
+# ✅ تحويل الحروف والأقواس إلى كلمات للنطق
 def clean_text_for_tts(text):
     if not text: return ""
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
     text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
+    
+    # تحويل الكسور إلى كلمات
     text = re.sub(r'(\d+)\s*/\s*(\d+)', r'\1 على \2', text)
+    
+    # تحويل الرموز الرياضية إلى كلمات
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
-    for sym, word in replacements.items(): text = text.replace(sym, word)
+    for sym, word in replacements.items():
+        text = text.replace(sym, word)
+    
+    # تحويل الأقواس إلى كلمات
+    text = text.replace("(", " فتح قوس ").replace(")", " إغلاق قوس ")
+    
+    # تحويل الحروف العربية إلى أسمائها
+    letter_names = {
+        "أ": "ألف", "ا": "ألف", "ب": "باء", "ت": "تاء", "ث": "ثاء",
+        "ج": "جيم", "ح": "حاء", "خ": "خاء", "د": "دال", "ذ": "ذال",
+        "ر": "راء", "ز": "زاي", "س": "سين", "ش": "شين", "ص": "صاد",
+        "ض": "ضاد", "ط": "طاء", "ظ": "ظاء", "ع": "عين", "غ": "غين",
+        "ف": "فاء", "ق": "قاف", "ك": "كاف", "ل": "لام", "م": "ميم",
+        "ن": "نون", "ه": "هاء", "و": "واو", "ي": "ياء"
+    }
+    # نستبدل الحروف التي تظهر منفردة (وليس داخل الكلمات)
+    # نستخدم regex للبحث عن حرف عربي يحيط به مسافات أو بداية/نهاية النص
+    for letter, name in letter_names.items():
+        text = re.sub(rf'(?<!\w){letter}(?!\w)', name, text)
+    
     return text.strip()
 
 def clean_voice_script(text, options):
@@ -122,13 +146,13 @@ def clean_voice_script(text, options):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-# ✅ حفظ الملف الصوتي في مجلد التطبيق مع timestamp
+# ✅ حفظ الملف الصوتي في مجلد التطبيق مع اسم فريد
 def text_to_speech_file(text):
     if not text or not text.strip(): return None
     try:
         async def _generate():
             cleaned_text = clean_text_for_tts(text)
-            communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
+            communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-15%")
             
             audio_data = b""
             async for chunk in communicate.stream():
