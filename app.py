@@ -11,6 +11,7 @@ import edge_tts
 import re
 import base64
 from PIL import Image
+import speech_recognition as sr
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -64,9 +65,7 @@ def force_arabic_numbers(text):
 def format_text_rtl(text):
     if not isinstance(text, str): return text
     text = force_arabic_numbers(text)
-    # إضافة مسافات غير مرئية حول علامات المقارنة لمنع المتصفح من قلب الترتيب
     text = text.replace(">", "\u200f   >   \u200f").replace("<", "\u200f   <   \u200f").replace("=", "\u200f   =   \u200f")
-    # إضافة مسافات داخل الأقواس لتبرز الكسور
     text = re.sub(r'\(([^)]+)\)', r'( \1 )', text)
     return text
 
@@ -149,6 +148,23 @@ def text_to_speech_edge(text):
         return asyncio.run(_generate())
     except: return None
 
+# --- دالة تحويل الصوت إلى نص ---
+def speech_to_text(audio_path):
+    if not audio_path:
+        return "لم يتم تسجيل صوت."
+    recognizer = sr.Recognizer()
+    try:
+        with sr.AudioFile(audio_path) as source:
+            audio_data = recognizer.record(source)
+            text = recognizer.recognize_google(audio_data, language="ar-SA")
+            return text
+    except sr.UnknownValueError:
+        return "عذراً، لم أتمكن من فهم الصوت. حاول مرة أخرى."
+    except sr.RequestError:
+        return "عذراً، خدمة التعرف على الصوت غير متاحة حالياً."
+    except Exception as e:
+        return f"خطأ: {str(e)}"
+
 current_data = {}
 current_index = 0
 current_help_level = 1
@@ -223,22 +239,18 @@ def check_answer(choice_index):
     options = screen.get("options", [])
     
     if options[choice_index].get("is_correct"):
-        # التعزيز الصوتي
         audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
-        
-        # إذا كانت هذه آخر خطوة، أظهر شاشة النهاية مع الصوت
         if current_index + 1 >= len(screens):
             final_ans = format_text_rtl(current_data.get("final_answer", ""))
             return (
                 f"🎉 **اكتمل الحل!**\n\n**الإجابة النهائية:** {final_ans}",
                 gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-                gr.update(visible=True, value=audio), # تشغيل صوت "أحسنت"
+                gr.update(visible=True, value=audio), 
                 gr.update(visible=False), 
                 gr.update(visible=True),  
                 gr.update(visible=True)   
             )
         else:
-            # الانتقال للخطوة التالية
             return render_screen(current_index + 1)
     else:
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
@@ -312,6 +324,20 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         help_btn = gr.Button("🆘 ساعدني", visible=False, variant="secondary")
         same_page_btn = gr.Button("🔄 تدريب جديد (نفس الصفحة)", visible=False, variant="secondary")
         new_page_btn = gr.Button("🆕 سؤال جديد (صفحة أخرى)", visible=False, variant="secondary")
+
+    # قسم الإدخال الصوتي (معدل ليظهر المايك بوضوح)
+    gr.Markdown("---")
+    gr.Markdown("### 🎤 أو يمكنك قراءة السؤال بصوتك:")
+    voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال")
+    voice_btn = gr.Button("🎙️ تحويل الصوت إلى سؤال وبدء الحل", variant="secondary")
+    
+    def process_voice(audio_path):
+        text = speech_to_text(audio_path)
+        if "خطأ" in text or "عذراً" in text or "لم يتم" in text:
+            return text, *([gr.update(visible=False)] * 7)
+        return text, *process_question(text)[1:]
+
+    voice_btn.click(process_voice, [voice_input], [extracted_question_display, display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
 
     def extract_question(image_path, question_number):
         if not image_path: return "⚠️ لم يتم رفع صورة.", gr.update(visible=False)
