@@ -10,7 +10,7 @@ import edge_tts
 import re
 import speech_recognition as sr
 import uuid
-import time
+import base64
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -102,25 +102,15 @@ def ask_deepseek(question, grade="4"):
     )
     return response.choices[0].message.content
 
-# ✅ تحويل الحروف والأقواس إلى كلمات للنطق
 def clean_text_for_tts(text):
     if not text: return ""
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
     text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
-    
-    # تحويل الكسور إلى كلمات
     text = re.sub(r'(\d+)\s*/\s*(\d+)', r'\1 على \2', text)
-    
-    # تحويل الرموز الرياضية إلى كلمات
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
-    for sym, word in replacements.items():
-        text = text.replace(sym, word)
-    
-    # تحويل الأقواس إلى كلمات
+    for sym, word in replacements.items(): text = text.replace(sym, word)
     text = text.replace("(", " فتح قوس ").replace(")", " إغلاق قوس ")
-    
-    # تحويل الحروف العربية إلى أسمائها
     letter_names = {
         "أ": "ألف", "ا": "ألف", "ب": "باء", "ت": "تاء", "ث": "ثاء",
         "ج": "جيم", "ح": "حاء", "خ": "خاء", "د": "دال", "ذ": "ذال",
@@ -129,11 +119,8 @@ def clean_text_for_tts(text):
         "ف": "فاء", "ق": "قاف", "ك": "كاف", "ل": "لام", "م": "ميم",
         "ن": "نون", "ه": "هاء", "و": "واو", "ي": "ياء"
     }
-    # نستبدل الحروف التي تظهر منفردة (وليس داخل الكلمات)
-    # نستخدم regex للبحث عن حرف عربي يحيط به مسافات أو بداية/نهاية النص
     for letter, name in letter_names.items():
         text = re.sub(rf'(?<!\w){letter}(?!\w)', name, text)
-    
     return text.strip()
 
 def clean_voice_script(text, options):
@@ -146,9 +133,9 @@ def clean_voice_script(text, options):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-# ✅ حفظ الملف الصوتي في مجلد التطبيق مع اسم فريد
-def text_to_speech_file(text):
-    if not text or not text.strip(): return None
+# ✅ توليد الصوت كـ Base64
+def text_to_speech_base64(text):
+    if not text or not text.strip(): return ""
     try:
         async def _generate():
             cleaned_text = clean_text_for_tts(text)
@@ -160,17 +147,24 @@ def text_to_speech_file(text):
                     audio_data += chunk["data"]
             
             if not audio_data:
-                return None
-            
-            file_name = f"tts_{uuid.uuid4()}.mp3"
-            file_path = os.path.join(os.getcwd(), file_name)
-            with open(file_path, "wb") as f:
-                f.write(audio_data)
-            return file_path
+                return ""
+            return base64.b64encode(audio_data).decode('utf-8')
         return asyncio.run(_generate())
     except Exception as e:
         print(f"TTS Error: {e}")
-        return None
+        return ""
+
+# ✅ مشغل صوتي HTML مع onload لتشغيل تلقائي مضمون
+def build_audio_html(audio_b64):
+    if not audio_b64:
+        return ""
+    unique_id = str(uuid.uuid4())
+    return f"""
+    <audio id="tts_{unique_id}" autoplay controls style="width: 100%;" 
+           onloadeddata="this.play().catch(function(e){{console.log('Play error:',e);}});">
+        <source src="data:audio/mp3;base64,{audio_b64}" type="audio/mp3">
+    </audio>
+    """
 
 def speech_to_text(audio_path):
     if not audio_path: return ""
@@ -205,11 +199,12 @@ def render_screen(index):
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
         msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
-        audio_file = text_to_speech_file(msg)
+        audio_b64 = text_to_speech_base64(msg)
+        audio_html = build_audio_html(audio_b64)
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(value=audio_file), 
+            gr.update(value=audio_html), 
             gr.update(visible=False), gr.update(visible=True),
             gr.update(visible=False)
         )
@@ -223,13 +218,14 @@ def render_screen(index):
     if not voice_text.strip():
         voice_text = display
         
-    audio_file = text_to_speech_file(voice_text)
+    audio_b64 = text_to_speech_base64(voice_text)
+    audio_html = build_audio_html(audio_b64)
     opts = get_options_buttons(screen)
     
     return (
         f"📖 {display}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(value=audio_file), 
+        gr.update(value=audio_html), 
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=False)
     )
@@ -264,13 +260,14 @@ def check_answer(choice_index):
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
         if current_help_level < 5: current_help_level += 1
         
-        audio_file = text_to_speech_file("اختر إجابة أخرى. " + help_text)
+        audio_b64 = text_to_speech_base64("اختر إجابة أخرى. " + help_text)
+        audio_html = build_audio_html(audio_b64)
         opts = get_options_buttons(screen)
         
         return (
             f"📖 {format_text_rtl(screen.get('display_text', ''))}",
             opts[0], opts[1], opts[2], opts[3],
-            gr.update(value=audio_file), 
+            gr.update(value=audio_html), 
             gr.update(visible=True), gr.update(visible=False),
             gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})")
         )
@@ -281,8 +278,9 @@ def use_help():
     if not screens or current_index >= len(screens): return "لا يوجد سؤال.", gr.update(visible=False), gr.update(visible=False)
     help_text = format_text_rtl(screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
     if current_help_level < 5: current_help_level += 1
-    audio_file = text_to_speech_file(help_text)
-    return help_text, gr.update(value=audio_file), gr.update(visible=True, value=help_text)
+    audio_b64 = text_to_speech_base64(help_text)
+    audio_html = build_audio_html(audio_b64)
+    return help_text, gr.update(value=audio_html), gr.update(visible=True, value=help_text)
 
 def reset_all():
     global current_data, current_index, current_help_level, original_question
@@ -322,7 +320,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True) 
+    # ✅ استخدام gr.HTML لمشغل الصوت
+    audio_output = gr.HTML(value="", visible=True) 
 
     with gr.Row():
         help_btn = gr.Button("🆘 ساعدني", visible=False)
