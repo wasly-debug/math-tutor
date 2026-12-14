@@ -133,7 +133,6 @@ def clean_voice_script(text, options):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-# ✅ توليد الصوت كـ Base64
 def text_to_speech_base64(text):
     if not text or not text.strip(): return ""
     try:
@@ -154,16 +153,21 @@ def text_to_speech_base64(text):
         print(f"TTS Error: {e}")
         return ""
 
-# ✅ مشغل صوتي HTML مع onload لتشغيل تلقائي مضمون
+# ✅ مشغل صوتي مع زر تشغيل يدوي (بدون autoplay)
 def build_audio_html(audio_b64):
     if not audio_b64:
         return ""
     unique_id = str(uuid.uuid4())
     return f"""
-    <audio id="tts_{unique_id}" autoplay controls style="width: 100%;" 
-           onloadeddata="this.play().catch(function(e){{console.log('Play error:',e);}});">
-        <source src="data:audio/mp3;base64,{audio_b64}" type="audio/mp3">
-    </audio>
+    <div style="display: flex; align-items: center; gap: 10px; direction: rtl;">
+        <audio id="tts_{unique_id}" controls style="flex-grow: 1;">
+            <source src="data:audio/mp3;base64,{audio_b64}" type="audio/mp3">
+        </audio>
+        <button onclick="document.getElementById('tts_{unique_id}').play()" 
+                style="padding: 10px 20px; border-radius: 12px; background-color: #4f46e5; color: white; border: none; font-weight: bold; cursor: pointer;">
+            ▶️ تشغيل الصوت
+        </button>
+    </div>
     """
 
 def speech_to_text(audio_path):
@@ -320,7 +324,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    # ✅ استخدام gr.HTML لمشغل الصوت
     audio_output = gr.HTML(value="", visible=True) 
 
     with gr.Row():
