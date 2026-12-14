@@ -138,13 +138,11 @@ current_index = 0
 current_help_level = 1
 original_question = ""
 
-def get_options_buttons(screen, add_space=False):
+def get_options_buttons(screen):
     options = screen.get("options", [])
     buttons = []
     for i, opt in enumerate(options[:4]):
         label = format_text_rtl(opt.get("label", ""))
-        if add_space:
-            label += "\u200b"
         buttons.append(gr.update(value=label, visible=True))
     for i in range(len(options), 4):
         buttons.append(gr.update(value="", visible=False))
@@ -170,7 +168,7 @@ def render_screen(index):
     current_help_level = 1
     display = format_text_rtl(screen.get("display_text", ""))
     audio = text_to_speech_edge(screen.get("voice_script", ""))
-    opts = get_options_buttons(screen, add_space=False)
+    opts = get_options_buttons(screen)
     
     return (
         f"📖 {display}",
@@ -212,7 +210,7 @@ def check_answer(choice_index):
         if current_help_level < 5: current_help_level += 1
         
         audio = text_to_speech_edge("اختر إجابة أخرى. " + help_text)
-        opts = get_options_buttons(screen, add_space=True)
+        opts = get_options_buttons(screen)
         
         # ✅ استبدال كلمة "خطأ" بعبارة "اختر إجابة أخرى"
         return (
@@ -288,4 +286,13 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
     opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
     
-    help
+    help_btn.click(use_help, None, [display, audio_output])
+    
+    new_page_btn.click(
+        reset_all, 
+        None, 
+        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
+    )
+
+if __name__ == "__main__":
+    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
