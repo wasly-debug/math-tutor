@@ -19,7 +19,7 @@ if not api_key:
 
 client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
-# --- الـ Prompt المعدل لتبسيط الشرح ---
+# --- الـ Prompt المعدل لتحسين الفهم الصوتي ---
 system_prompt = """
 أنت معلم رياضيات ذكي وودود لطلاب المرحلة الابتدائية (الصفوف ٤-٦).
 
@@ -51,10 +51,9 @@ system_prompt = """
 }
 
 ## 🔢 قواعد الرياضيات (إلزامية)
-1. **الكسور**: اكتبها بالشكل العادي (مثل 3/4). ممنوع تماماً استخدام رموز LaTeX مثل \[ \] أو \frac.
-2. **الشرح**: اجعل الشرح بسيطاً جداً ومناسباً لطالب الابتدائي. استخدم كلمات مثل "نضرب" و"نجمع" و"يساوي" بدلاً من الرموز المعقدة.
-3. **المقارنة**: إذا كان السؤال يقارن بين كسرين، اكتبهما بالترتيب الذي يظهران به في الصورة (الكسر الأيمن أولاً ثم الأيسر)، وضع بينهما علامة ( < ) أو ( > ) أو ( = ) مع مسافات واضحة.
-   مثال: ( ٣/٤ )  <  ( ٥/٦ )
+1. **تنبيه**: قد يأتيك السؤال من تحويل صوتي، فقد يكون فيه أخطاء إملائية بسيطة. حاول فهم القصد الرياضي (مثلاً "أربعة في تسعة" تعني 4 × 9).
+2. **الكسور**: اكتبها بالشكل العادي (مثل 3/4). ممنوع تماماً استخدام رموز LaTeX مثل \[ \] أو \frac.
+3. **الشرح**: اجعل الشرح بسيطاً جداً ومناسباً لطالب الابتدائي. استخدم كلمات مثل "نضرب" و"نجمع" و"يساوي".
 4. **الأرقام**: عربية مشرقية حصراً (٠١٢٣٤٥٦٧٨٩).
 """
 
@@ -66,7 +65,6 @@ def force_arabic_numbers(text):
 def format_text_rtl(text):
     if not isinstance(text, str): return text
     text = force_arabic_numbers(text)
-    # إزالة أي رموز LaTeX متبقية وتنظيف النص
     text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
     text = text.replace(">", "\u200f   >   \u200f").replace("<", "\u200f   <   \u200f").replace("=", "\u200f   =   \u200f")
     text = re.sub(r'\(([^)]+)\)', r'( \1 )', text)
@@ -134,9 +132,8 @@ def compress_image(image_path):
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
-    text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text) # تنظيف إضافي
+    text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
     text = text.replace("1/2", "نصف").replace("1/4", "ربع").replace("3/4", "ثلاثة أرباع")
-    text = text.replace("مقابل", " مقارنة بـ ")
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
     for sym, word in replacements.items(): text = text.replace(sym, word)
     return text.strip()
@@ -179,6 +176,7 @@ def get_options_buttons(screen):
     for i, opt in enumerate(options[:4]):
         label = format_text_rtl(opt.get("label", ""))
         buttons.append(gr.update(value=label, visible=True))
+    # إخفاء أي أزرار إضافية فارغة
     for i in range(len(options), 4):
         buttons.append(gr.update(value="", visible=False))
     return buttons
@@ -217,12 +215,11 @@ def render_screen(index):
         gr.update(visible=False)  
     )
 
-# ✅ إضافة تنظيف المدخلات قبل إرسالها للذكاء الاصطناعي
 def process_question(question):
     global current_data
     # التحقق من أن النص ليس مسار ملف أو نص فارغ
     if not question or not question.strip() or ".mp3" in question or "/tmp/" in question:
-        return "عذراً، لم أستلم سؤالاً صحيحاً. الرجاء المحاولة مرة أخرى.", *([gr.update(visible=False)] * 7)
+        return "عذراً، لم أستلم سؤالاً صحيحاً. يرجى المحاولة مرة أخرى.", *([gr.update(visible=False)] * 7)
     
     try:
         raw = ask_deepseek(question, "4")
@@ -306,18 +303,15 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         """
     )
     
-    # --- قسم اختيار طريقة الإدخال ---
     gr.Markdown("### 🔘 كيف تفضل إدخال السؤال؟")
     with gr.Row():
         mode_voice_btn = gr.Button("🎤 إدخال صوتي", variant="primary")
         mode_image_btn = gr.Button("📸 رفع صورة", variant="secondary")
 
-    # --- قسم الإدخال الصوتي (مخفي افتراضياً) ---
     with gr.Column(visible=False) as voice_section:
         gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله وحله تلقائياً):")
         voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
 
-    # --- قسم إدخال الصورة (مخفي افتراضياً) ---
     with gr.Column(visible=False) as image_section:
         gr.Markdown("### 📸 ارفع صورة سؤال من كتابك:")
         with gr.Row():
@@ -328,7 +322,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
                 extracted_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
                 confirm_question_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
 
-    # --- شاشة عرض السؤال والخيارات (تظهر بعد الإدخال) ---
     display = gr.Markdown(label="السؤال")
 
     with gr.Row():
@@ -345,7 +338,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         same_page_btn = gr.Button("🔄 تدريب جديد (نفس الصفحة)", visible=False, variant="secondary")
         new_page_btn = gr.Button("🆕 سؤال جديد (صفحة أخرى)", visible=False, variant="secondary")
 
-    # --- دوال التحكم في الإدخال ---
     def show_voice():
         return gr.update(visible=True), gr.update(visible=False)
 
