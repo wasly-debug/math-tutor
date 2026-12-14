@@ -141,9 +141,8 @@ def get_options_buttons(screen, add_space=False):
     buttons = []
     for i, opt in enumerate(options[:4]):
         label = format_text_rtl(opt.get("label", ""))
-        # إضافة مسافة غير مرئية لإجبار الواجهة على التحديث عند الخطأ
         if add_space:
-            label += "\u200b" 
+            label += "\u200b" # مسافة غير مرئية لتحديث الواجهة
         buttons.append(gr.update(value=label, visible=True))
     for i in range(len(options), 4):
         buttons.append(gr.update(value="", visible=False))
@@ -210,10 +209,7 @@ def check_answer(choice_index):
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة خاطئة. حاول مرة أخرى أو اضغط على زر المساعدة."))
         if current_help_level < 5: current_help_level += 1
         
-        # تشغيل الصوت بوضوح
         audio = text_to_speech_edge("إجابة غير صحيحة. " + help_text)
-        
-        # إعادة عرض نفس الخيارات مع مسافة غير مرئية لإجبار المتصفح على تشغيل الصوت
         opts = get_options_buttons(screen, add_space=True)
         
         return (
@@ -284,4 +280,21 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         return text, gr.update(visible=True)
 
     voice_input.stop_recording(process_voice, [voice_input], [voice_question_display, confirm_voice_btn])
-    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn
+    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    
+    # ✅ تم إصلاح هذه الدالة (كانت تسبب الخطأ)
+    help_btn.click(use_help, None, [display, audio_output])
+    
+    new_page_btn.click(
+        reset_all, 
+        None, 
+        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
+    )
+
+if __name__ == "__main__":
+    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
