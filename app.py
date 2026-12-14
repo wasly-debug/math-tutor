@@ -10,6 +10,7 @@ import asyncio
 import edge_tts
 import re
 import speech_recognition as sr
+import uuid
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -113,7 +114,9 @@ def text_to_speech_edge(text):
     if not text or not text.strip(): return None
     try:
         async def _generate():
-            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3")
+            # استخدام uuid لضمان اسم ملف فريد في كل مرة
+            unique_id = str(uuid.uuid4())
+            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{unique_id}.mp3")
             communicate = edge_tts.Communicate(clean_text_for_tts(text), "ar-SA-HamedNeural", rate="+0%")
             await communicate.save(temp_file.name)
             return temp_file.name
@@ -209,11 +212,10 @@ def check_answer(choice_index):
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة خاطئة. حاول مرة أخرى أو اضغط على زر المساعدة."))
         if current_help_level < 5: current_help_level += 1
         
-        # ✅ إنشاء ملف صوتي جديد مع رسالة الخطأ
         audio = text_to_speech_edge("إجابة غير صحيحة. " + help_text)
         opts = get_options_buttons(screen, add_space=True)
         
-        # ✅ إرجاع الصوت بطريقة تضمن تشغيله
+        # ✅ إرجاع الصوت مع التغيير لضمان التشغيل
         return (
             f"❌ إجابة غير صحيحة. {help_text}", 
             opts[0], opts[1], opts[2], opts[3], 
@@ -235,21 +237,10 @@ def reset_all():
     current_data = {}; current_index = 0; current_help_level = 1; original_question = ""
     return (None, "", gr.update(visible=False), "", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
 
-# ✅ CSS معدل لضمان ظهور الصوت بوضوح
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
 button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; font-size: 22px !important; padding: 15px !important; letter-spacing: 2px !important;}
-/* إخفاء مشغل الصوت ولكن ليس بمكون display: none */
-.gr-audio { 
-    visibility: hidden !important; 
-    height: 0px !important; 
-    min-height: 0px !important; 
-    padding: 0px !important; 
-    margin: 0px !important; 
-    position: absolute !important;
-}
-.audio-container, .gr-audio-recorder { min-height: 80px !important; height: 80px !important; padding: 5px !important; }
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
@@ -278,8 +269,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    # ✅ مشغل صوتي مخصص للتنبيهات (سيكون مرئياً لضمان التشغيل)
-    audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=True) 
+    # ✅ مشغل الصوت مرئي الآن لضمان التشغيل
+    audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True) 
 
     with gr.Row():
         help_btn = gr.Button("🆘 ساعدني", visible=False)
