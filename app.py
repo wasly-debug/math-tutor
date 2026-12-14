@@ -3,7 +3,7 @@ load_dotenv()
 
 import gradio as gr
 from openai import OpenAI
-import os, json, asyncio, edge_tts, re, uuid, speech_recognition as sr, base64
+import os, json, asyncio, edge_tts, re, uuid, speech_recognition as sr
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -176,10 +176,10 @@ def render_screen(index):
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(value=""),
+            gr.update(visible=True),
             gr.update(visible=False), gr.update(visible=True),
             gr.update(visible=False),
-            gr.update(value="🔊 اضغط لسماع الإجابة النهائية", visible=True)
+            gr.update(visible=True, value=None)
         )
 
     screen = screens[index]
@@ -197,10 +197,10 @@ def render_screen(index):
     return (
         f"📖 {display}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(value=""),
+        gr.update(visible=True),
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=False),
-        gr.update(value="🔊 اضغط لسماع السؤال", visible=True)
+        gr.update(visible=True, value=None)
     )
 
 def process_question(question):
@@ -237,10 +237,10 @@ def check_answer(choice_index):
     return (
         f"📖 {format_text_rtl(screen.get('display_text', ''))}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(value=""),
+        gr.update(visible=True),
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})"),
-        gr.update(value="🔊 اضغط لسماع التلميح", visible=True)
+        gr.update(visible=True, value=None)
     )
 
 def use_help():
@@ -255,14 +255,14 @@ def use_help():
 def play_current_audio():
     global current_audio_file
     if current_audio_file and os.path.exists(current_audio_file):
-        return current_audio_file
-    return None
+        return gr.update(value=current_audio_file, visible=True)
+    return gr.update(visible=False)
 
 def reset_all():
     global current_data, current_index, current_help_level, original_question, current_audio_file
     current_data, current_index, current_help_level = {}, 0, 1
     original_question, current_audio_file = "", None
-    return (None, "", gr.update(visible=False), "", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
+    return (None, "", gr.update(visible=False), "", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
 
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
@@ -271,7 +271,7 @@ button { direction: rtl !important; border-radius: 12px !important; font-weight:
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
-    gr.Markdown("### 🇸🇦 المملكة العربية السعودية - وزارة التعليم - مدرسة أبو الجهوة الابتدائية\n**فكرة وتصميم معلم الرياضيات / محمد واصلي**")
+    gr.Markdown("### 🇸🇦 المملكة العربية السعودية - وزارة التعليم\n**فكرة وتصميم معلم الرياضيات / محمد واصلي**")
     gr.Markdown("### 🎤 اقرأ السؤال بصوتك:")
 
     voice_input = gr.Audio(sources=["microphone"], type="filepath", label="تحدث ثم توقف.")
@@ -288,7 +288,7 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    listen_btn = gr.Button("🔊 استمع", visible=False)
+    listen_btn = gr.Button("🔊 استمع للسؤال/التلميح", visible=False)
     audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=False)
 
     with gr.Row():
@@ -303,16 +303,16 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
 
     voice_input.stop_recording(process_voice, [voice_input], [voice_question_display, confirm_voice_btn])
 
-    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
-    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
-    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
-    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
-    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
+    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, audio_output])
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, audio_output])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, audio_output])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, audio_output])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, audio_output])
 
     help_btn.click(use_help, None, [display, feedback_box])
     listen_btn.click(play_current_audio, None, audio_output)
 
-    new_page_btn.click(reset_all, None, [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
+    new_page_btn.click(reset_all, None, [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, audio_output])
 
 if __name__ == "__main__":
     demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
