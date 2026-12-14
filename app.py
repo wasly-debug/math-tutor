@@ -233,7 +233,7 @@ def process_question(question):
         return f"عذراً، حدث خطأ: {str(e)}", "", *([gr.update(visible=False)] * 7)
 
 def check_answer(choice_index):
-    global current_data, current_index, current_help_level
+    global current_data, current_index, current_help_level, current_audio_b64
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
         return "انتهى السؤال.", "", *([gr.update(visible=False)] * 7)
@@ -247,11 +247,10 @@ def check_answer(choice_index):
     help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
     if current_help_level < 5: current_help_level += 1
     opts = get_options_buttons(screen)
-    audio_b64 = text_to_speech_base64("اختر إجابة أخرى. " + help_text)
-    current_audio_b64 = audio_b64
+    current_audio_b64 = text_to_speech_base64("اختر إجابة أخرى. " + help_text)
     return (
         f"📖 {format_text_rtl(screen.get('display_text', ''))}",
-        build_audio_player(audio_b64),
+        build_audio_player(current_audio_b64),
         opts[0], opts[1], opts[2], opts[3],
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=True)
