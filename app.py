@@ -113,18 +113,15 @@ def clean_text_for_tts(text):
     for sym, word in replacements.items(): text = text.replace(sym, word)
     return text.strip()
 
-# ✅ دالة تنظيف النص قبل قراءته صوتياً
 def clean_voice_script(text, options):
     if not text: return ""
-    
-    # إزالة أي خيار من النص المنطوق إذا كان موجوداً
+    # إزالة الخيارات فقط إذا كانت مكتوبة حرفياً
     for opt in options:
         label = opt.get("label", "")
-        if label:
-            # إزالة النص المطابق للخيار
+        if label and len(label) > 2:
             text = text.replace(label, "")
             
-    # إزالة الرموز الرياضية والرموز الغريبة من النص المنطوق
+    # إزالة رموز المقارنة فقط (وليس الأرقام أو الحروف)
     text = re.sub(r'[×÷=<>]', '', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text
@@ -138,7 +135,7 @@ def text_to_speech_edge(text):
             file_path = os.path.join(temp_dir, f"tts_{unique_id}.mp3")
             
             cleaned_text = clean_text_for_tts(text)
-            # إبطاء السرعة قليلاً لتحسين النطق
+            # إبطاء السرعة قليلاً
             communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
             await communicate.save(file_path)
             time.sleep(0.5)
@@ -178,7 +175,8 @@ def render_screen(index):
     
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
-        msg = f"السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
+        # ✅ التعزيز الصوتي وقراءة السؤال مع الإجابة
+        msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
         audio = text_to_speech_edge(msg)
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
@@ -195,6 +193,11 @@ def render_screen(index):
     
     # ✅ تنظيف النص المنطوق من الخيارات
     voice_text = clean_voice_script(screen.get("voice_script", ""), screen.get("options", []))
+    
+    # تأكد من أن النص المنطوق ليس فارغاً
+    if not voice_text.strip():
+        voice_text = display
+        
     audio = text_to_speech_edge(voice_text)
     
     opts = get_options_buttons(screen)
@@ -232,7 +235,7 @@ def check_answer(choice_index):
     options = screen.get("options", [])
     
     if choice_index < len(options) and options[choice_index].get("is_correct"):
-        audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
+        # إذا كانت الإجابة صحيحة، ننتقل للخطوة التالية
         return render_screen(current_index + 1)
     
     else:
