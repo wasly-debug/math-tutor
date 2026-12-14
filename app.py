@@ -104,7 +104,6 @@ def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
     text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
-    # نطق الكسور بالصيغة المطلوبة
     text = re.sub(r'(\d+)\s*/\s*(\d+)', r'\1 على \2', text)
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
     for sym, word in replacements.items(): text = text.replace(sym, word)
@@ -132,17 +131,20 @@ def speech_to_text(audio_path):
     except sr.UnknownValueError: return "عذراً، لم أتمكن من فهم الصوت."
     except Exception as e: return f"خطأ: {str(e)}"
 
-# --- الحالة العامة ---
 current_data = {}
 current_index = 0
 current_help_level = 1
 original_question = ""
 
-def get_options_buttons(screen):
+def get_options_buttons(screen, add_space=False):
     options = screen.get("options", [])
     buttons = []
     for i, opt in enumerate(options[:4]):
-        buttons.append(gr.update(value=format_text_rtl(opt.get("label", "")), visible=True))
+        label = format_text_rtl(opt.get("label", ""))
+        # إضافة مسافة غير مرئية لإجبار الواجهة على التحديث عند الخطأ
+        if add_space:
+            label += "\u200b" 
+        buttons.append(gr.update(value=label, visible=True))
     for i in range(len(options), 4):
         buttons.append(gr.update(value="", visible=False))
     return buttons
@@ -151,7 +153,6 @@ def render_screen(index):
     global current_data, current_index, current_help_level, original_question
     screens = current_data.get("screens", [])
     
-    # شاشة النهاية
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
         msg = f"السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
@@ -168,7 +169,7 @@ def render_screen(index):
     current_help_level = 1
     display = format_text_rtl(screen.get("display_text", ""))
     audio = text_to_speech_edge(screen.get("voice_script", ""))
-    opts = get_options_buttons(screen)
+    opts = get_options_buttons(screen, add_space=False)
     
     return (
         f"📖 {display}",
@@ -208,10 +209,13 @@ def check_answer(choice_index):
     else:
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة خاطئة. حاول مرة أخرى أو اضغط على زر المساعدة."))
         if current_help_level < 5: current_help_level += 1
+        
+        # تشغيل الصوت بوضوح
         audio = text_to_speech_edge("إجابة غير صحيحة. " + help_text)
         
-        # نعيد عرض نفس الخيارات لكي يتمكن الطالب من المحاولة مجدداً
-        opts = get_options_buttons(screen)
+        # إعادة عرض نفس الخيارات مع مسافة غير مرئية لإجبار المتصفح على تشغيل الصوت
+        opts = get_options_buttons(screen, add_space=True)
+        
         return (
             f"❌ إجابة غير صحيحة. {help_text}", 
             opts[0], opts[1], opts[2], opts[3], 
@@ -280,20 +284,4 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         return text, gr.update(visible=True)
 
     voice_input.stop_recording(process_voice, [voice_input], [voice_question_display, confirm_voice_btn])
-    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    
-    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    
-    help_btn.click(use_help, None, [gr.Markdown(visible=False), audio_output])
-    
-    new_page_btn.click(
-        reset_all, 
-        None, 
-        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
-    )
-
-if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
+    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn
