@@ -3,7 +3,7 @@ load_dotenv()
 
 import gradio as gr
 from openai import OpenAI
-import os, json, asyncio, edge_tts, re, uuid, speech_recognition as sr
+import os, json, asyncio, edge_tts, re, uuid, speech_recognition as sr, base64
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -117,8 +117,8 @@ def clean_voice_script(text, options):
     text = re.sub(r'[×÷=<>]', '', text)
     return re.sub(r'\s+', ' ', text).strip()
 
-def text_to_speech_file(text):
-    if not text or not text.strip(): return None
+def text_to_speech_base64(text):
+    if not text or not text.strip(): return ""
     try:
         async def _generate():
             cleaned_text = clean_text_for_tts(text)
@@ -127,15 +127,12 @@ def text_to_speech_file(text):
             async for chunk in communicate.stream():
                 if chunk["type"] == "audio":
                     audio_data += chunk["data"]
-            if not audio_data: return None
-            file_name = f"tts_{uuid.uuid4()}.mp3"
-            file_path = os.path.join(os.getcwd(), file_name)
-            with open(file_path, "wb") as f: f.write(audio_data)
-            return file_path
+            if not audio_data: return ""
+            return base64.b64encode(audio_data).decode('utf-8')
         return asyncio.run(_generate())
     except Exception as e:
         print("TTS Error:", e)
-        return None
+        return ""
 
 def speech_to_text(audio_path):
     if not audio_path: return ""
@@ -154,7 +151,7 @@ current_data = {}
 current_index = 0
 current_help_level = 1
 original_question = ""
-current_audio_file = None
+current_audio_b64 = ""
 
 def get_options_buttons(screen):
     options = screen.get("options", [])
@@ -165,17 +162,35 @@ def get_options_buttons(screen):
         buttons.append(gr.update(value="", visible=False))
     return buttons
 
+def build_audio_player(b64):
+    if not b64:
+        return ""
+    audio_id = str(uuid.uuid4())
+    return f"""
+    <div style="margin: 8px 0;">
+        <audio id="audio_{audio_id}" controls style="width:100%">
+            <source src="data:audio/mp3;base64,{b64}" type="audio/mp3">
+        </audio>
+        <script>
+            (function() {{
+                var a = document.getElementById("audio_{audio_id}");
+                if (a) {{ a.play().catch(function(e){{ console.log(e); }}); }}
+            }})();
+        </script>
+    </div>
+    """
+
 def render_screen(index):
-    global current_data, current_index, current_help_level, original_question, current_audio_file
+    global current_data, current_index, current_help_level, original_question, current_audio_b64
     screens = current_data.get("screens", [])
 
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
         msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
-        current_audio_file = text_to_speech_file(msg)
+        current_audio_b64 = text_to_speech_base64(msg)
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
-            gr.update(visible=True),
+            build_audio_player(current_audio_b64),
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
             gr.update(visible=False), gr.update(visible=True),
             gr.update(visible=False)
@@ -190,12 +205,12 @@ def render_screen(index):
     if not voice_text.strip():
         voice_text = display
 
-    current_audio_file = text_to_speech_file(voice_text)
+    current_audio_b64 = text_to_speech_base64(voice_text)
     opts = get_options_buttons(screen)
 
     return (
         f"📖 {display}",
-        gr.update(visible=True),
+        build_audio_player(current_audio_b64),
         opts[0], opts[1], opts[2], opts[3],
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=False)
@@ -204,7 +219,7 @@ def render_screen(index):
 def process_question(question):
     global current_data, original_question
     if not question or not question.strip() or ".mp3" in question:
-        return "عذراً، لم أستلم سؤالاً صحيحاً.", gr.update(visible=False), *([gr.update(visible=False)] * 7)
+        return "عذراً، لم أستلم سؤالاً صحيحاً.", "", *([gr.update(visible=False)] * 7)
 
     question = clean_latex(question)
     original_question = question
@@ -212,16 +227,16 @@ def process_question(question):
         raw = ask_deepseek(question, "4")
         current_data = json.loads(clean_json(raw))
         if "screens" not in current_data or len(current_data["screens"]) < 1:
-            return "عذراً، لم أفهم السؤال.", gr.update(visible=False), *([gr.update(visible=False)] * 7)
+            return "عذراً، لم أفهم السؤال.", "", *([gr.update(visible=False)] * 7)
         return render_screen(0)
     except Exception as e:
-        return f"عذراً، حدث خطأ: {str(e)}", gr.update(visible=False), *([gr.update(visible=False)] * 7)
+        return f"عذراً، حدث خطأ: {str(e)}", "", *([gr.update(visible=False)] * 7)
 
 def check_answer(choice_index):
     global current_data, current_index, current_help_level
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
-        return "انتهى السؤال.", gr.update(visible=False), *([gr.update(visible=False)] * 7)
+        return "انتهى السؤال.", "", *([gr.update(visible=False)] * 7)
 
     screen = screens[current_index]
     options = screen.get("options", [])
@@ -232,9 +247,11 @@ def check_answer(choice_index):
     help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
     if current_help_level < 5: current_help_level += 1
     opts = get_options_buttons(screen)
+    audio_b64 = text_to_speech_base64("اختر إجابة أخرى. " + help_text)
+    current_audio_b64 = audio_b64
     return (
         f"📖 {format_text_rtl(screen.get('display_text', ''))}",
-        gr.update(visible=True),
+        build_audio_player(audio_b64),
         opts[0], opts[1], opts[2], opts[3],
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=True)
@@ -249,17 +266,11 @@ def use_help():
     if current_help_level < 5: current_help_level += 1
     return help_text, gr.update(visible=True, value=help_text)
 
-def play_current_audio():
-    global current_audio_file
-    if current_audio_file and os.path.exists(current_audio_file):
-        return gr.update(value=f"{current_audio_file}?t={uuid.uuid4()}", visible=True)
-    return gr.update(visible=False)
-
 def reset_all():
-    global current_data, current_index, current_help_level, original_question, current_audio_file
+    global current_data, current_index, current_help_level, original_question, current_audio_b64
     current_data, current_index, current_help_level = {}, 0, 1
-    original_question, current_audio_file = "", None
-    return (None, "", gr.update(visible=False), "", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
+    original_question, current_audio_b64 = "", ""
+    return (None, "", gr.update(visible=False), "", "", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
 
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
@@ -276,9 +287,7 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary", visible=False)
 
     display = gr.Markdown(label="السؤال")
-    listen_btn = gr.Button("🔊 استمع للسؤال/التلميح", visible=False)
-    audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=True)
-
+    audio_output = gr.HTML(value="")
     feedback_box = gr.Textbox(label="رد المعلم", interactive=False, visible=False)
 
     with gr.Row():
@@ -300,15 +309,14 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
 
     voice_input.stop_recording(process_voice, [voice_input], [voice_question_display, confirm_voice_btn])
 
-    confirm_voice_btn.click(process_question, [voice_question_display], [display, listen_btn, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
-    opt0.click(lambda: check_answer(0), None, [display, listen_btn, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
-    opt1.click(lambda: check_answer(1), None, [display, listen_btn, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
-    opt2.click(lambda: check_answer(2), None, [display, listen_btn, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
-    opt3.click(lambda: check_answer(3), None, [display, listen_btn, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
+    confirm_voice_btn.click(process_question, [voice_question_display], [display, audio_output, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
+    opt0.click(lambda: check_answer(0), None, [display, audio_output, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
+    opt1.click(lambda: check_answer(1), None, [display, audio_output, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
+    opt2.click(lambda: check_answer(2), None, [display, audio_output, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
+    opt3.click(lambda: check_answer(3), None, [display, audio_output, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
 
     help_btn.click(use_help, None, [display, feedback_box])
-    listen_btn.click(play_current_audio, None, audio_output)
-    new_page_btn.click(reset_all, None, [voice_input, voice_question_display, confirm_voice_btn, display, listen_btn, opt0, opt1, opt2, opt3, help_btn, new_page_btn, audio_output])
+    new_page_btn.click(reset_all, None, [voice_input, voice_question_display, confirm_voice_btn, display, audio_output, opt0, opt1, opt2, opt3, help_btn, new_page_btn, feedback_box])
 
 if __name__ == "__main__":
     demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
