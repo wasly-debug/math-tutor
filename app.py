@@ -11,6 +11,7 @@ import edge_tts
 import re
 import speech_recognition as sr
 import uuid
+import time
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -27,10 +28,9 @@ system_prompt = """
 
 ## ⚠️ قاعدة تقسيم الخطوات (مهم جداً)
 مهما كان السؤال بسيطاً، يجب أن تقسم الحل إلى خطوتين على الأقل:
-- الخطوة الأولى: المفهوم أو القانون (مثلاً: "ما قانون مساحة المربع؟").
-- الخطوة الثانية: التطبيق والحساب (مثلاً: "ما ناتج 5 × 5؟").
+- الخطوة الأولى: المفهوم أو القانون.
+- الخطوة الثانية: التطبيق والحساب.
 - إذا كان السؤال أطول، أضف خطوات إضافية حتى يصل الطالب للإجابة النهائية.
-ممنوع أن تنتهي الخطوات قبل الوصول للإجابة النهائية.
 
 ## 📤 صيغة الإخراج (JSON فقط)
 {
@@ -117,12 +117,17 @@ def text_to_speech_edge(text):
     try:
         async def _generate():
             unique_id = str(uuid.uuid4())
-            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{unique_id}.mp3")
+            # استخدام مجلد مؤقت مخصص
+            temp_dir = tempfile.gettempdir()
+            file_path = os.path.join(temp_dir, f"tts_{unique_id}.mp3")
+            
             cleaned_text = clean_text_for_tts(text)
-            # إبطاء السرعة قليلاً لتحسين النطق
             communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
-            await communicate.save(temp_file.name)
-            return temp_file.name
+            await communicate.save(file_path)
+            
+            # إضافة تأخير بسيط للتأكد من حفظ الملف
+            time.sleep(0.5)
+            return file_path
         return asyncio.run(_generate())
     except: return None
 
