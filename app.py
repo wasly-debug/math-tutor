@@ -9,8 +9,6 @@ import tempfile
 import asyncio
 import edge_tts
 import re
-import base64
-from PIL import Image
 import speech_recognition as sr
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
@@ -89,39 +87,6 @@ def ask_deepseek(question, grade="4"):
     )
     return response.choices[0].message.content
 
-def ask_deepseek_vision(image_path, grade="4", question_number=""):
-    try:
-        with open(image_path, "rb") as f:
-            image_data = base64.b64encode(f.read()).decode("utf-8")
-        search_num = question_number.translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩')).strip()
-        prompt_text = f"هذه صورة من كتاب رياضيات للصف {grade}. "
-        if search_num:
-            prompt_text += f"⚠️ ابحث عن السؤال رقم {search_num} فقط. أعد النص الكامل للسؤال فقط دون رقمه."
-        
-        response = client.chat.completions.create(
-            model="deepseek-flash",
-            messages=[{"role": "user", "content": [
-                {"type": "text", "text": prompt_text},
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_data}"}}
-            ]}],
-            stream=False
-        )
-        return response.choices[0].message.content.strip()
-    except Exception as e:
-        return f"❌ خطأ: {str(e)}"
-
-def compress_image(image_path):
-    if not image_path: return None
-    try:
-        img_path = image_path if isinstance(image_path, str) else image_path.name
-        img = Image.open(img_path)
-        if img.mode in ("RGBA", "P"): img = img.convert("RGB")
-        img.thumbnail((1200, 1200))
-        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-        img.save(temp_file.name, "JPEG", quality=95)
-        return temp_file.name
-    except: return None
-
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
@@ -180,8 +145,7 @@ def render_screen(index):
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
             gr.update(visible=True, value=audio), 
             gr.update(visible=False), 
-            gr.update(visible=True),  
-            gr.update(visible=True)   
+            gr.update(visible=True)
         )
     
     screen = screens[index]
@@ -197,32 +161,31 @@ def render_screen(index):
         opt_updates[0], opt_updates[1], opt_updates[2], opt_updates[3],
         gr.update(visible=True, value=audio), 
         gr.update(visible=True),  
-        gr.update(visible=True),  
         gr.update(visible=False)  
     )
 
 def process_question(question):
     global current_data
     if not question or not question.strip() or ".mp3" in question or "/tmp/" in question:
-        return "عذراً، لم أستلم سؤالاً صحيحاً. يرجى المحاولة مرة أخرى.", *([gr.update(visible=False)] * 7)
+        return "عذراً، لم أستلم سؤالاً صحيحاً. يرجى المحاولة مرة أخرى.", *([gr.update(visible=False)] * 6)
     
     try:
         raw = ask_deepseek(question, "4")
         cleaned = clean_json(raw)
         
         if not cleaned.startswith("{"):
-            return format_text_rtl(cleaned), *([gr.update(visible=False)] * 4), gr.update(visible=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False)
+            return format_text_rtl(cleaned), *([gr.update(visible=False)] * 6)
             
         current_data = json.loads(cleaned)
         return render_screen(0)
     except Exception as e:
-        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 7)
+        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 6)
 
 def check_answer(choice_index):
     global current_data, current_index, current_help_level
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
-        return "انتهى السؤال.", *([gr.update(visible=False)] * 7)
+        return "انتهى السؤال.", *([gr.update(visible=False)] * 6)
         
     screen = screens[current_index]
     options = screen.get("options", [])
@@ -236,8 +199,7 @@ def check_answer(choice_index):
                 gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
                 gr.update(visible=True, value=audio),
                 gr.update(visible=False), 
-                gr.update(visible=True),  
-                gr.update(visible=True)   
+                gr.update(visible=True)  
             )
         else:
             return render_screen(current_index + 1)
@@ -245,7 +207,7 @@ def check_answer(choice_index):
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
         if current_help_level < 5: current_help_level += 1
         audio = text_to_speech_edge("ليس تماما. " + help_text)
-        return f"❌ ليس تمامًا. {help_text}", *([gr.update(visible=True)] * 4), gr.update(visible=True, value=audio), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False)
+        return f"❌ ليس تمامًا. {help_text}", *([gr.update(visible=True)] * 4), gr.update(visible=True, value=audio), gr.update(visible=True)
 
 def use_help():
     global current_data, current_index, current_help_level
@@ -257,15 +219,20 @@ def use_help():
     audio = text_to_speech_edge(help_text)
     return help_text, gr.update(visible=True, value=audio)
 
-def reset_for_new_same_page():
+# ✅ دالة مسح كل شيء للبدء من جديد (تسخدم لزر السؤال الجديد)
+def reset_all():
     global current_data, current_index, current_help_level
     current_data = {}; current_index = 0; current_help_level = 1
-    return (gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(value="", visible=True))
-
-def reset_for_new_page():
-    global current_data, current_index, current_help_level
-    current_data = {}; current_index = 0; current_help_level = 1
-    return ("", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(value=None, visible=True), gr.update(value="", visible=True))
+    return (
+        None, # مسح الصوت
+        "",   # مسح مربع النص
+        gr.update(visible=False), # إخفاء زر بدء الحل
+        "",   # مسح السؤال المعروض
+        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), # إخفاء الخيارات
+        gr.update(visible=False), # إخفاء الصوت
+        gr.update(visible=False), # إخفاء زر ساعدني
+        gr.update(visible=False)  # إخفاء زر السؤال الجديد
+    )
 
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
@@ -288,26 +255,12 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         """
     )
     
-    gr.Markdown("### 🔘 كيف تفضل إدخال السؤال؟")
-    with gr.Row():
-        mode_voice_btn = gr.Button("🎤 إدخال صوتي", variant="primary")
-        mode_image_btn = gr.Button("📸 رفع صورة", variant="secondary")
-
-    with gr.Column(visible=False) as voice_section:
-        gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله إلى نص):")
-        voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
-        voice_question_display = gr.Textbox(label="السؤال المستخرج من الصوت (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
-        confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
-
-    with gr.Column(visible=False) as image_section:
-        gr.Markdown("### 📸 ارفع صورة سؤال من كتابك:")
-        with gr.Row():
-            image_input = gr.Image(label="📸 صورة صفحة الكتاب", type="filepath", sources=["upload"])
-            with gr.Column():
-                question_number_input = gr.Textbox(label="🔢 رقم السؤال المطلوب (عربي أو إنجليزي)", placeholder="مثال: 5 أو ٥")
-                process_image_btn = gr.Button("🔍 استخراج السؤال وعرضه", variant="primary")
-                image_question_display = gr.Textbox(label="السؤال المستخرج من الصورة (يمكنك تعديله)", interactive=True, lines=4)
-                confirm_image_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
+    gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله إلى نص):")
+    
+    # واجهة الإدخال الصوتي فقط
+    voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
+    voice_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
+    confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary", visible=False)
 
     display = gr.Markdown(label="السؤال")
 
@@ -322,17 +275,7 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
 
     with gr.Row():
         help_btn = gr.Button("🆘 ساعدني", visible=False, variant="secondary")
-        same_page_btn = gr.Button("🔄 تدريب جديد (نفس الصفحة)", visible=False, variant="secondary")
-        new_page_btn = gr.Button("🆕 سؤال جديد (صفحة أخرى)", visible=False, variant="secondary")
-
-    def show_voice():
-        return gr.update(visible=True), gr.update(visible=False)
-
-    def show_image():
-        return gr.update(visible=False), gr.update(visible=True)
-
-    mode_voice_btn.click(show_voice, None, [voice_section, image_section])
-    mode_image_btn.click(show_image, None, [voice_section, image_section])
+        new_page_btn = gr.Button("🆕 سؤال جديد (مسح الكل)", visible=False, variant="secondary")
 
     def process_voice(audio_path):
         text = speech_to_text(audio_path)
@@ -340,36 +283,28 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
             return text, gr.update(visible=False)
         return text, gr.update(visible=True)
 
+    # ربط الصوت بحدث التوقف عن التسجيل
     voice_input.stop_recording(
         fn=process_voice,
         inputs=[voice_input],
         outputs=[voice_question_display, confirm_voice_btn]
     )
 
-    def extract_question(image_path, question_number):
-        if not image_path: return "⚠️ لم يتم رفع صورة.", gr.update(visible=False)
-        try:
-            img_path = image_path if isinstance(image_path, str) else image_path.name
-            compressed = compress_image(img_path)
-            extracted = ask_deepseek_vision(compressed, "4", question_number)
-            if "❌" in extracted or "خطأ" in extracted: return extracted, gr.update(visible=False)
-            return extracted, gr.update(visible=True)
-        except Exception as e:
-            return f"❌ خطأ: {str(e)}", gr.update(visible=False)
-
-    process_image_btn.click(extract_question, [image_input, question_number_input], [image_question_display, confirm_image_btn])
+    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
     
-    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
-    confirm_image_btn.click(process_question, [image_question_display], [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
-    
-    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
-    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
-    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
-    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
     
     help_btn.click(use_help, None, [feedback := gr.Markdown(visible=False), audio_output])
-    same_page_btn.click(reset_for_new_same_page, None, [opt0, opt1, opt2, opt3, audio_output, help_btn, same_page_btn, new_page_btn, question_number_input])
-    new_page_btn.click(reset_for_new_page, None, [voice_question_display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, display, confirm_voice_btn, image_input, question_number_input, image_question_display, confirm_image_btn])
+    
+    # ربط زر السؤال الجديد بدالة المسح الشامل
+    new_page_btn.click(
+        reset_all, 
+        None, 
+        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
+    )
 
 if __name__ == "__main__":
     demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
