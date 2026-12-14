@@ -55,7 +55,7 @@ system_prompt = """
 
 ## 🔢 قواعد الرياضيات
 - الكسور: اكتبها بالشكل العادي (مثل 3/4). ممنوع استخدام LaTeX.
-- الأرقام: عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
+- الأرقام: عربية مشرقة (٠١٢٣٤٥٦٧٨٩).
 """
 
 def fix_voice_text_with_ai(raw_text):
@@ -115,13 +115,13 @@ def clean_text_for_tts(text):
 
 def clean_voice_script(text, options):
     if not text: return ""
-    # إزالة الخيارات فقط إذا كانت مكتوبة حرفياً
+    # إزالة أي خيار مطابق حرفياً (وليس أي جزء من النص)
     for opt in options:
         label = opt.get("label", "")
-        if label and len(label) > 2:
+        if label and len(label) > 3: # نتجاهل الخيارات القصيرة جداً
             text = text.replace(label, "")
             
-    # إزالة رموز المقارنة فقط (وليس الأرقام أو الحروف)
+    # إزالة رموز المقارنة فقط
     text = re.sub(r'[×÷=<>]', '', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text
@@ -135,9 +135,9 @@ def text_to_speech_edge(text):
             file_path = os.path.join(temp_dir, f"tts_{unique_id}.mp3")
             
             cleaned_text = clean_text_for_tts(text)
-            # إبطاء السرعة قليلاً
             communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
             await communicate.save(file_path)
+            # إضافة تأخير بسيط لضمان حفظ الملف
             time.sleep(0.5)
             return file_path
         return asyncio.run(_generate())
@@ -175,7 +175,6 @@ def render_screen(index):
     
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
-        # ✅ التعزيز الصوتي وقراءة السؤال مع الإجابة
         msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
         audio = text_to_speech_edge(msg)
         return (
@@ -191,10 +190,9 @@ def render_screen(index):
     current_help_level = 1
     display = format_text_rtl(screen.get("display_text", ""))
     
-    # ✅ تنظيف النص المنطوق من الخيارات
     voice_text = clean_voice_script(screen.get("voice_script", ""), screen.get("options", []))
     
-    # تأكد من أن النص المنطوق ليس فارغاً
+    # إذا كان النص المنطوق فارغاً، نستخدم نص السؤال المعروض
     if not voice_text.strip():
         voice_text = display
         
@@ -235,7 +233,6 @@ def check_answer(choice_index):
     options = screen.get("options", [])
     
     if choice_index < len(options) and options[choice_index].get("is_correct"):
-        # إذا كانت الإجابة صحيحة، ننتقل للخطوة التالية
         return render_screen(current_index + 1)
     
     else:
