@@ -107,16 +107,12 @@ def ask_deepseek(question, grade="4"):
     )
     return response.choices[0].message.content
 
-# ✅ التعديل هنا: إجبار النطق بالصيغة الكسرية (بسط على مقام)
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
     text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
-    
-    # إزالة التحويلات القديمة (مثل تحويل 1/2 إلى نصف)
-    # وجعل أي كسر يُنطق بصيغة (بسط على مقام)
+    # قراءة الكسور بالصيغة العادية (بسط على مقام)
     text = re.sub(r'(\d+)\s*/\s*(\d+)', r'\1 على \2', text)
-    
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
     for sym, word in replacements.items(): text = text.replace(sym, word)
     return text.strip()
@@ -255,4 +251,76 @@ def reset_all():
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
-button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f
+button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; font-size: 22px !important; padding: 15px !important; letter-spacing: 2px !important;}
+.gr-audio { display: none !important; }
+.audio-container, .gr-audio-recorder {
+    min-height: 80px !important;
+    height: 80px !important;
+    padding: 5px !important;
+}
+"""
+
+with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
+    gr.Markdown(
+        """
+        <div style="text-align: center; line-height: 1.6;">
+            <h3 style="margin-bottom: 0;">المملكة العربية السعودية</h3>
+            <h4 style="margin: 0;">وزارة التعليم</h4>
+            <h5 style="margin: 0;">الإدارة العامة للتعليم بجازان</h5>
+            <h5 style="margin: 0; color: #4b5563;">مدرسة أبو الجهوة الابتدائية</h5>
+            <p style="margin-top: 10px; font-weight: bold; color: #1d4ed8;">فكرة وتصميم معلم الرياضيات / محمد واصلي</p>
+            <hr style="border: 1px solid #e5e7eb; margin: 15px 0;">
+        </div>
+        """
+    )
+    
+    gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله إلى نص):")
+    
+    voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
+    voice_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
+    confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary", visible=False)
+
+    display = gr.Markdown(label="السؤال")
+
+    with gr.Row():
+        opt0 = gr.Button("", visible=False, variant="secondary")
+        opt1 = gr.Button("", visible=False, variant="secondary")
+    with gr.Row():
+        opt2 = gr.Button("", visible=False, variant="secondary")
+        opt3 = gr.Button("", visible=False, variant="secondary")
+
+    audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=True) 
+
+    with gr.Row():
+        help_btn = gr.Button("🆘 ساعدني", visible=False, variant="secondary")
+        new_page_btn = gr.Button("🆕 سؤال جديد (مسح الكل)", visible=False, variant="secondary")
+
+    def process_voice(audio_path):
+        text = speech_to_text(audio_path)
+        if "خطأ" in text or "عذراً" in text or "لم يتم" in text or ".mp3" in text:
+            return text, gr.update(visible=False)
+        return text, gr.update(visible=True)
+
+    voice_input.stop_recording(
+        fn=process_voice,
+        inputs=[voice_input],
+        outputs=[voice_question_display, confirm_voice_btn]
+    )
+
+    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    
+    help_btn.click(use_help, None, [feedback := gr.Markdown(visible=False), audio_output])
+    
+    new_page_btn.click(
+        reset_all, 
+        None, 
+        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
+    )
+
+if __name__ == "__main__":
+    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
