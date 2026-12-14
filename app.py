@@ -105,12 +105,15 @@ def ask_deepseek(question, grade="4"):
 
 def clean_text_for_tts(text):
     if not text: return ""
+    # إزالة الرموز التعبيرية فقط، وترك النص كما هو
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
-    text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
+    # تحويل الكسور إلى كلمات
     text = re.sub(r'(\d+)\s*/\s*(\d+)', r'\1 على \2', text)
+    # تحويل الرموز إلى كلمات
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
-    for sym, word in replacements.items(): text = text.replace(sym, word)
+    for sym, word in replacements.items():
+        text = text.replace(sym, word)
     return text.strip()
 
 def clean_voice_script(text, options):
@@ -123,7 +126,6 @@ def clean_voice_script(text, options):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-# ✅ توليد الصوت كـ Base64
 def text_to_speech_base64(text):
     if not text or not text.strip(): return ""
     try:
@@ -144,11 +146,9 @@ def text_to_speech_base64(text):
         print(f"TTS Error: {e}")
         return ""
 
-# ✅ مشغل صوتي HTML مع تشغيل تلقائي
 def build_audio_html(audio_b64):
     if not audio_b64:
         return ""
-    # استخدام عنصر audio مع autoplay، وإضافة سكربت لضمان التشغيل
     return f"""
     <audio id="tts_audio" autoplay controls style="width: 100%;">
         <source src="data:audio/mp3;base64,{audio_b64}" type="audio/mp3">
@@ -317,7 +317,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    # ✅ استخدام gr.HTML لمشغل الصوت
     audio_output = gr.HTML(value="", visible=True) 
 
     with gr.Row():
