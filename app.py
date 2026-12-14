@@ -53,12 +53,7 @@ system_prompt = """
 
 def fix_voice_text_with_ai(raw_text):
     if not raw_text: return ""
-    prompt = f"""
-    النص التالي مستخرج من صوت طالب، قد يكون فيه أخطاء. أعد صياغته كسؤال رياضي سليم ومفهوم.
-    ركز على تصحيح الكسور (مثلاً إذا وجدت "9 5" تأكد إذا كان يقصد "5 على 9" أو "9 على 5" حسب السياق).
-    أعد السؤال المكتوب فقط دون أي شرح.
-    النص الصوتي: {raw_text}
-    """
+    prompt = f"النص التالي مستخرج من صوت طالب، قد يكون فيه أخطاء. أعد صياغته كسؤال رياضي سليم ومفهوم. ركز على تصحيح الكسور. أعد السؤال المكتوب فقط. النص الصوتي: {raw_text}"
     try:
         response = client.chat.completions.create(
             model="deepseek-flash",
@@ -159,8 +154,9 @@ def render_screen(index):
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(visible=True, value=audio), 
-            gr.update(visible=False), gr.update(visible=True)
+            gr.update(value=audio), 
+            gr.update(visible=False), gr.update(visible=True),
+            gr.update(visible=False) # إخفاء صندوق الرد
         )
     
     screen = screens[index]
@@ -173,66 +169,75 @@ def render_screen(index):
     return (
         f"📖 {display}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(visible=True, value=audio), 
-        gr.update(visible=True), gr.update(visible=False)
+        gr.update(value=audio), 
+        gr.update(visible=True), gr.update(visible=False),
+        gr.update(visible=False) # إخفاء صندوق الرد عند السؤال الجديد
     )
 
 def process_question(question):
     global current_data, original_question
     if not question or not question.strip() or ".mp3" in question:
-        return "عذراً، لم أستلم سؤالاً صحيحاً.", *([gr.update(visible=False)] * 6)
+        return "عذراً، لم أستلم سؤالاً صحيحاً.", *([gr.update(visible=False)] * 7)
     
     original_question = question
     try:
         raw = ask_deepseek(question, "4")
         current_data = json.loads(clean_json(raw))
         if "screens" not in current_data:
-            return "عذراً، لم أفهم السؤال.", *([gr.update(visible=False)] * 6)
+            return "عذراً، لم أفهم السؤال.", *([gr.update(visible=False)] * 7)
         return render_screen(0)
     except Exception as e:
-        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 6)
+        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 7)
 
 def check_answer(choice_index):
     global current_data, current_index, current_help_level
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
-        return "انتهى السؤال.", *([gr.update(visible=False)] * 6)
+        return "انتهى السؤال.", *([gr.update(visible=False)] * 7)
         
     screen = screens[current_index]
     options = screen.get("options", [])
     
     if choice_index < len(options) and options[choice_index].get("is_correct"):
+        # ✅ تعزيز الإجابة الصحيحة
         audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
-        return render_screen(current_index + 1)
+        return (
+            f"✅ **أحسنت! إجابة صحيحة.**",
+            gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
+            gr.update(value=audio),
+            gr.update(visible=True), gr.update(visible=False),
+            gr.update(visible=True, value="✅ تعزيز: إجابة صحيحة!") # إظهار صندوق الرد
+        )
     
     else:
+        # ✅ رسالة الخطأ المهذبة
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
         if current_help_level < 5: current_help_level += 1
         
         audio = text_to_speech_edge("اختر إجابة أخرى. " + help_text)
         opts = get_options_buttons(screen)
         
-        # ✅ استبدال كلمة "خطأ" بعبارة "اختر إجابة أخرى"
         return (
-            f"🔄 **اختر إجابة أخرى** \n\n💡 {help_text}", 
-            opts[0], opts[1], opts[2], opts[3], 
-            gr.update(visible=True, value=audio), 
-            gr.update(visible=True)
+            f"📖 {format_text_rtl(screen.get('display_text', ''))}",
+            opts[0], opts[1], opts[2], opts[3],
+            gr.update(value=audio), 
+            gr.update(visible=True), gr.update(visible=False),
+            gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})") # إظهار صندوق الرد
         )
 
 def use_help():
     global current_data, current_index, current_help_level
     screens = current_data.get("screens", [])
-    if not screens or current_index >= len(screens): return "لا يوجد سؤال.", gr.update(visible=False)
+    if not screens or current_index >= len(screens): return "لا يوجد سؤال.", gr.update(visible=False), gr.update(visible=False)
     help_text = format_text_rtl(screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
     if current_help_level < 5: current_help_level += 1
     audio = text_to_speech_edge(help_text)
-    return help_text, gr.update(visible=True, value=audio)
+    return help_text, gr.update(value=audio), gr.update(visible=True, value=help_text)
 
 def reset_all():
     global current_data, current_index, current_help_level, original_question
     current_data = {}; current_index = 0; current_help_level = 1; original_question = ""
-    return (None, "", gr.update(visible=False), "", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
+    return (None, "", gr.update(visible=False), "", gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
 
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
@@ -259,6 +264,9 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
 
     display = gr.Markdown(label="السؤال")
 
+    # ✅ صندوق رد مخصص (يظهر بدلاً من علامة الخطأ)
+    feedback_box = gr.Textbox(label="رد المعلم", interactive=False, visible=False)
+
     with gr.Row():
         opt0 = gr.Button("", visible=False)
         opt1 = gr.Button("", visible=False)
@@ -279,19 +287,19 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         return text, gr.update(visible=True)
 
     voice_input.stop_recording(process_voice, [voice_input], [voice_question_display, confirm_voice_btn])
-    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box])
     
-    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box])
     
-    help_btn.click(use_help, None, [display, audio_output])
+    help_btn.click(use_help, None, [display, audio_output, feedback_box])
     
     new_page_btn.click(
         reset_all, 
         None, 
-        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
+        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box]
     )
 
 if __name__ == "__main__":
