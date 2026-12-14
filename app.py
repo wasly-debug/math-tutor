@@ -23,7 +23,14 @@ system_prompt = """
 مهمتك مساعدة الطالب على فهم الرياضيات فقط.
 
 ## 🚫 قاعدة النطاق الصارمة
-إذا سأل الطالب عن أي موضوع آخر (غير الرياضيات)، اعتذر بلطف واختصار: "عذراً، أنا مساعد الرياضيات فقط. هل لديك سؤال رياضي؟"
+إذا سأل الطالب عن أي موضوع آخر (غير الرياضيات)، اعتذر بلطف واختصار.
+
+## ⚠️ قاعدة تقسيم الخطوات (مهم جداً)
+مهما كان السؤال بسيطاً، يجب أن تقسم الحل إلى خطوتين على الأقل:
+- الخطوة الأولى: المفهوم أو القانون (مثلاً: "ما قانون مساحة المربع؟").
+- الخطوة الثانية: التطبيق والحساب (مثلاً: "ما ناتج 5 × 5؟").
+- إذا كان السؤال أطول، أضف خطوات إضافية حتى يصل الطالب للإجابة النهائية.
+ممنوع أن تنتهي الخطوات قبل الوصول للإجابة النهائية.
 
 ## 📤 صيغة الإخراج (JSON فقط)
 {
@@ -53,7 +60,7 @@ system_prompt = """
 
 def fix_voice_text_with_ai(raw_text):
     if not raw_text: return ""
-    prompt = f"النص التالي مستخرج من صوت طالب، قد يكون فيه أخطاء. أعد صياغته كسؤال رياضي سليم ومفهوم. ركز على تصحيح الكسور. أعد السؤال المكتوب فقط. النص الصوتي: {raw_text}"
+    prompt = f"النص التالي مستخرج من صوت طالب. أعد صياغته كسؤال رياضي سليم ومفهوم. أعد السؤال فقط. النص: {raw_text}"
     try:
         response = client.chat.completions.create(
             model="deepseek-flash",
@@ -111,7 +118,9 @@ def text_to_speech_edge(text):
         async def _generate():
             unique_id = str(uuid.uuid4())
             temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{unique_id}.mp3")
-            communicate = edge_tts.Communicate(clean_text_for_tts(text), "ar-SA-HamedNeural", rate="+0%")
+            cleaned_text = clean_text_for_tts(text)
+            # إبطاء السرعة قليلاً لتحسين النطق
+            communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
             await communicate.save(temp_file.name)
             return temp_file.name
         return asyncio.run(_generate())
@@ -156,7 +165,7 @@ def render_screen(index):
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
             gr.update(value=audio), 
             gr.update(visible=False), gr.update(visible=True),
-            gr.update(visible=False) # إخفاء صندوق الرد
+            gr.update(visible=False)
         )
     
     screen = screens[index]
@@ -171,7 +180,7 @@ def render_screen(index):
         opts[0], opts[1], opts[2], opts[3],
         gr.update(value=audio), 
         gr.update(visible=True), gr.update(visible=False),
-        gr.update(visible=False) # إخفاء صندوق الرد عند السؤال الجديد
+        gr.update(visible=False)
     )
 
 def process_question(question):
@@ -183,7 +192,7 @@ def process_question(question):
     try:
         raw = ask_deepseek(question, "4")
         current_data = json.loads(clean_json(raw))
-        if "screens" not in current_data:
+        if "screens" not in current_data or len(current_data["screens"]) < 1:
             return "عذراً، لم أفهم السؤال.", *([gr.update(visible=False)] * 7)
         return render_screen(0)
     except Exception as e:
@@ -199,18 +208,10 @@ def check_answer(choice_index):
     options = screen.get("options", [])
     
     if choice_index < len(options) and options[choice_index].get("is_correct"):
-        # ✅ تعزيز الإجابة الصحيحة
         audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
-        return (
-            f"✅ **أحسنت! إجابة صحيحة.**",
-            gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(value=audio),
-            gr.update(visible=True), gr.update(visible=False),
-            gr.update(visible=True, value="✅ تعزيز: إجابة صحيحة!") # إظهار صندوق الرد
-        )
+        return render_screen(current_index + 1)
     
     else:
-        # ✅ رسالة الخطأ المهذبة
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
         if current_help_level < 5: current_help_level += 1
         
@@ -222,7 +223,7 @@ def check_answer(choice_index):
             opts[0], opts[1], opts[2], opts[3],
             gr.update(value=audio), 
             gr.update(visible=True), gr.update(visible=False),
-            gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})") # إظهار صندوق الرد
+            gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})")
         )
 
 def use_help():
@@ -263,8 +264,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary", visible=False)
 
     display = gr.Markdown(label="السؤال")
-
-    # ✅ صندوق رد مخصص (يظهر بدلاً من علامة الخطأ)
     feedback_box = gr.Textbox(label="رد المعلم", interactive=False, visible=False)
 
     with gr.Row():
