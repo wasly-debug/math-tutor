@@ -122,33 +122,44 @@ def clean_voice_script(text, options):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-# ✅ دالة حفظ الصوت داخل مجلد التطبيق
-def text_to_speech_file(text):
-    if not text or not text.strip(): return None
+# ✅ توليد الصوت كـ Base64
+def text_to_speech_base64(text):
+    if not text or not text.strip(): return ""
     try:
         async def _generate():
             cleaned_text = clean_text_for_tts(text)
             communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
             
-            # حفظ الصوت في الذاكرة
             audio_data = b""
             async for chunk in communicate.stream():
                 if chunk["type"] == "audio":
                     audio_data += chunk["data"]
             
             if not audio_data:
-                return None
-            
-            # حفظ الملف في مجلد التطبيق (وليس /tmp) لضمان بقائه
-            file_name = f"tts_{uuid.uuid4()}.mp3"
-            file_path = os.path.join(os.getcwd(), file_name)
-            with open(file_path, "wb") as f:
-                f.write(audio_data)
-            return file_path
+                return ""
+            return base64.b64encode(audio_data).decode('utf-8')
         return asyncio.run(_generate())
     except Exception as e:
         print(f"TTS Error: {e}")
-        return None
+        return ""
+
+# ✅ بناء مشغل صوتي HTML مع autoplay
+def build_audio_html(audio_b64):
+    if not audio_b64:
+        return ""
+    return f"""
+    <audio id="tts_audio" autoplay controls style="width: 100%;">
+        <source src="data:audio/mp3;base64,{audio_b64}" type="audio/mp3">
+    </audio>
+    <script>
+        (function() {{
+            var audio = document.getElementById("tts_audio");
+            if (audio) {{
+                audio.play().catch(function(e) {{ console.log("Audio autoplay failed:", e); }});
+            }}
+        }})();
+    </script>
+    """
 
 def speech_to_text(audio_path):
     if not audio_path: return ""
@@ -183,11 +194,12 @@ def render_screen(index):
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
         msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
-        audio_file = text_to_speech_file(msg)
+        audio_b64 = text_to_speech_base64(msg)
+        audio_html = build_audio_html(audio_b64)
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(value=audio_file), 
+            gr.update(value=audio_html), 
             gr.update(visible=False), gr.update(visible=True),
             gr.update(visible=False)
         )
@@ -201,13 +213,14 @@ def render_screen(index):
     if not voice_text.strip():
         voice_text = display
         
-    audio_file = text_to_speech_file(voice_text)
+    audio_b64 = text_to_speech_base64(voice_text)
+    audio_html = build_audio_html(audio_b64)
     opts = get_options_buttons(screen)
     
     return (
         f"📖 {display}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(value=audio_file), 
+        gr.update(value=audio_html), 
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=False)
     )
@@ -242,13 +255,14 @@ def check_answer(choice_index):
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
         if current_help_level < 5: current_help_level += 1
         
-        audio_file = text_to_speech_file("اختر إجابة أخرى. " + help_text)
+        audio_b64 = text_to_speech_base64("اختر إجابة أخرى. " + help_text)
+        audio_html = build_audio_html(audio_b64)
         opts = get_options_buttons(screen)
         
         return (
             f"📖 {format_text_rtl(screen.get('display_text', ''))}",
             opts[0], opts[1], opts[2], opts[3],
-            gr.update(value=audio_file), 
+            gr.update(value=audio_html), 
             gr.update(visible=True), gr.update(visible=False),
             gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})")
         )
@@ -259,8 +273,9 @@ def use_help():
     if not screens or current_index >= len(screens): return "لا يوجد سؤال.", gr.update(visible=False), gr.update(visible=False)
     help_text = format_text_rtl(screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
     if current_help_level < 5: current_help_level += 1
-    audio_file = text_to_speech_file(help_text)
-    return help_text, gr.update(value=audio_file), gr.update(visible=True, value=help_text)
+    audio_b64 = text_to_speech_base64(help_text)
+    audio_html = build_audio_html(audio_b64)
+    return help_text, gr.update(value=audio_html), gr.update(visible=True, value=help_text)
 
 def reset_all():
     global current_data, current_index, current_help_level, original_question
@@ -300,7 +315,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True) 
+    # ✅ استخدام gr.HTML لمشغل الصوت
+    audio_output = gr.HTML(value="", visible=True) 
 
     with gr.Row():
         help_btn = gr.Button("🆘 ساعدني", visible=False)
