@@ -299,21 +299,29 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         """
     )
     
-    # ✅ تم وضع المايكروفون في الأعلى كخيار أول
-    gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله وحله تلقائياً):")
-    voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
-    
-    gr.Markdown("---")
-    gr.Markdown("### 📸 أو ارفع صورة سؤال من كتابك:")
-    
+    # --- قسم اختيار طريقة الإدخال ---
+    gr.Markdown("### 🔘 كيف تفضل إدخال السؤال؟")
     with gr.Row():
-        image_input = gr.Image(label="📸 صورة صفحة الكتاب", type="filepath", sources=["upload"])
-        with gr.Column():
-            question_number_input = gr.Textbox(label="🔢 رقم السؤال المطلوب (عربي أو إنجليزي)", placeholder="مثال: 5 أو ٥")
-            process_image_btn = gr.Button("🔍 استخراج السؤال وعرضه", variant="primary")
-            extracted_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
-            confirm_question_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
+        mode_voice_btn = gr.Button("🎤 إدخال صوتي", variant="primary")
+        mode_image_btn = gr.Button("📸 رفع صورة", variant="secondary")
 
+    # --- قسم الإدخال الصوتي (مخفي افتراضياً) ---
+    with gr.Column(visible=False) as voice_section:
+        gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله وحله تلقائياً):")
+        voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
+
+    # --- قسم إدخال الصورة (مخفي افتراضياً) ---
+    with gr.Column(visible=False) as image_section:
+        gr.Markdown("### 📸 ارفع صورة سؤال من كتابك:")
+        with gr.Row():
+            image_input = gr.Image(label="📸 صورة صفحة الكتاب", type="filepath", sources=["upload"])
+            with gr.Column():
+                question_number_input = gr.Textbox(label="🔢 رقم السؤال المطلوب (عربي أو إنجليزي)", placeholder="مثال: 5 أو ٥")
+                process_image_btn = gr.Button("🔍 استخراج السؤال وعرضه", variant="primary")
+                extracted_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
+                confirm_question_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary")
+
+    # --- شاشة عرض السؤال والخيارات (تظهر بعد الإدخال) ---
     display = gr.Markdown(label="السؤال")
 
     with gr.Row():
@@ -330,14 +338,22 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         same_page_btn = gr.Button("🔄 تدريب جديد (نفس الصفحة)", visible=False, variant="secondary")
         new_page_btn = gr.Button("🆕 سؤال جديد (صفحة أخرى)", visible=False, variant="secondary")
 
-    # ✅ دالة معالجة الصوت التلقائية
+    # --- دوال التحكم في الإدخال ---
+    def show_voice():
+        return gr.update(visible=True), gr.update(visible=False)
+
+    def show_image():
+        return gr.update(visible=False), gr.update(visible=True)
+
+    mode_voice_btn.click(show_voice, None, [voice_section, image_section])
+    mode_image_btn.click(show_image, None, [voice_section, image_section])
+
     def process_voice(audio_path):
         text = speech_to_text(audio_path)
         if "خطأ" in text or "عذراً" in text or "لم يتم" in text:
             return text, *([gr.update(visible=False)] * 7)
         return text, *process_question(text)[1:]
 
-    # ✅ ربط المايكروفون بحدث "التوقف عن التسجيل" (تلقائي)
     voice_input.stop_recording(
         fn=process_voice,
         inputs=[voice_input],
