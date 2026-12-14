@@ -114,7 +114,6 @@ def text_to_speech_edge(text):
     if not text or not text.strip(): return None
     try:
         async def _generate():
-            # استخدام uuid لضمان اسم ملف فريد في كل مرة
             unique_id = str(uuid.uuid4())
             temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{unique_id}.mp3")
             communicate = edge_tts.Communicate(clean_text_for_tts(text), "ar-SA-HamedNeural", rate="+0%")
@@ -209,15 +208,15 @@ def check_answer(choice_index):
         return render_screen(current_index + 1)
     
     else:
-        help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة خاطئة. حاول مرة أخرى أو اضغط على زر المساعدة."))
+        help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى أو اضغط على زر المساعدة."))
         if current_help_level < 5: current_help_level += 1
         
         audio = text_to_speech_edge("إجابة غير صحيحة. " + help_text)
         opts = get_options_buttons(screen, add_space=True)
         
-        # ✅ إرجاع الصوت مع التغيير لضمان التشغيل
+        # ✅ تهذيب الرسالة بدل كلمة "خطأ"
         return (
-            f"❌ إجابة غير صحيحة. {help_text}", 
+            f"🔄 **إجابة غير صحيحة، لا بأس!** \n\n💡 {help_text}", 
             opts[0], opts[1], opts[2], opts[3], 
             gr.update(visible=True, value=audio), 
             gr.update(visible=True)
@@ -269,7 +268,7 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    # ✅ مشغل الصوت مرئي الآن لضمان التشغيل
+    # ✅ مشغل الصوت مرئي لضمان التشغيل
     audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True) 
 
     with gr.Row():
