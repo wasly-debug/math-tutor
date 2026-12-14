@@ -3,4 +3,4 @@ openai
 edge-tts
 python-dotenv
 Pillow
-gunicorn
+SpeechRecognition
