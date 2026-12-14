@@ -208,15 +208,15 @@ def check_answer(choice_index):
         return render_screen(current_index + 1)
     
     else:
-        help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى أو اضغط على زر المساعدة."))
+        help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
         if current_help_level < 5: current_help_level += 1
         
-        audio = text_to_speech_edge("إجابة غير صحيحة. " + help_text)
+        audio = text_to_speech_edge("اختر إجابة أخرى. " + help_text)
         opts = get_options_buttons(screen, add_space=True)
         
-        # ✅ تهذيب الرسالة بدل كلمة "خطأ"
+        # ✅ استبدال كلمة "خطأ" بعبارة "اختر إجابة أخرى"
         return (
-            f"🔄 **إجابة غير صحيحة، لا بأس!** \n\n💡 {help_text}", 
+            f"🔄 **اختر إجابة أخرى** \n\n💡 {help_text}", 
             opts[0], opts[1], opts[2], opts[3], 
             gr.update(visible=True, value=audio), 
             gr.update(visible=True)
@@ -268,7 +268,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    # ✅ مشغل الصوت مرئي لضمان التشغيل
     audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True) 
 
     with gr.Row():
@@ -289,13 +288,4 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
     opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
     
-    help_btn.click(use_help, None, [display, audio_output])
-    
-    new_page_btn.click(
-        reset_all, 
-        None, 
-        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
-    )
-
-if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
+    help
