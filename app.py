@@ -19,7 +19,7 @@ if not api_key:
 
 client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
-# --- الـ Prompt المعدل ---
+# --- الـ Prompt المعدل لتبسيط الشرح ---
 system_prompt = """
 أنت معلم رياضيات ذكي وودود لطلاب المرحلة الابتدائية (الصفوف ٤-٦).
 
@@ -51,10 +51,11 @@ system_prompt = """
 }
 
 ## 🔢 قواعد الرياضيات (إلزامية)
-1. **الكسور**: اكتبها بالشكل العادي (مثل 3/4). 
-2. **المقارنة**: إذا كان السؤال يقارن بين كسرين، اكتبهما بالترتيب الذي يظهران به في الصورة (الكسر الأيمن أولاً ثم الأيسر)، وضع بينهما علامة ( < ) أو ( > ) أو ( = ) مع مسافات واضحة.
+1. **الكسور**: اكتبها بالشكل العادي (مثل 3/4). ممنوع تماماً استخدام رموز LaTeX مثل \[ \] أو \frac.
+2. **الشرح**: اجعل الشرح بسيطاً جداً ومناسباً لطالب الابتدائي. استخدم كلمات مثل "نضرب" و"نجمع" و"يساوي" بدلاً من الرموز المعقدة.
+3. **المقارنة**: إذا كان السؤال يقارن بين كسرين، اكتبهما بالترتيب الذي يظهران به في الصورة (الكسر الأيمن أولاً ثم الأيسر)، وضع بينهما علامة ( < ) أو ( > ) أو ( = ) مع مسافات واضحة.
    مثال: ( ٣/٤ )  <  ( ٥/٦ )
-3. **الأرقام**: عربية مشرقية حصراً (٠١٢٣٤٥٦٧٨٩).
+4. **الأرقام**: عربية مشرقية حصراً (٠١٢٣٤٥٦٧٨٩).
 """
 
 # --- دوال التنظيف والتحويل ---
@@ -65,6 +66,8 @@ def force_arabic_numbers(text):
 def format_text_rtl(text):
     if not isinstance(text, str): return text
     text = force_arabic_numbers(text)
+    # إزالة أي رموز LaTeX متبقية وتنظيف النص
+    text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
     text = text.replace(">", "\u200f   >   \u200f").replace("<", "\u200f   <   \u200f").replace("=", "\u200f   =   \u200f")
     text = re.sub(r'\(([^)]+)\)', r'( \1 )', text)
     return text
@@ -131,6 +134,7 @@ def compress_image(image_path):
 def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
+    text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text) # تنظيف إضافي
     text = text.replace("1/2", "نصف").replace("1/4", "ربع").replace("3/4", "ثلاثة أرباع")
     text = text.replace("مقابل", " مقارنة بـ ")
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
@@ -213,10 +217,13 @@ def render_screen(index):
         gr.update(visible=False)  
     )
 
+# ✅ إضافة تنظيف المدخلات قبل إرسالها للذكاء الاصطناعي
 def process_question(question):
     global current_data
-    if not question.strip():
-        return "الرجاء كتابة سؤال.", *([gr.update(visible=False)] * 7)
+    # التحقق من أن النص ليس مسار ملف أو نص فارغ
+    if not question or not question.strip() or ".mp3" in question or "/tmp/" in question:
+        return "عذراً، لم أستلم سؤالاً صحيحاً. الرجاء المحاولة مرة أخرى.", *([gr.update(visible=False)] * 7)
+    
     try:
         raw = ask_deepseek(question, "4")
         cleaned = clean_json(raw)
@@ -350,7 +357,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
 
     def process_voice(audio_path):
         text = speech_to_text(audio_path)
-        if "خطأ" in text or "عذراً" in text or "لم يتم" in text:
+        # التحقق من أن النص ليس مسار ملف
+        if "خطأ" in text or "عذراً" in text or "لم يتم" in text or ".mp3" in text:
             return text, *([gr.update(visible=False)] * 7)
         return text, *process_question(text)[1:]
 
