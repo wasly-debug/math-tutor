@@ -10,6 +10,7 @@ import edge_tts
 import re
 import speech_recognition as sr
 import uuid
+import base64
 import time
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
@@ -134,14 +135,14 @@ def clean_voice_script(text, options):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
+# ✅ حفظ الصوت في ملف داخل مجلد التطبيق مع اسم فريد
 def text_to_speech_file(text):
     if not text or not text.strip(): return None
     try:
         async def _generate():
             cleaned_text = clean_text_for_tts(text)
-            communicate = edge_tts.Communicate(
-                cleaned_text, "ar-SA-HamedNeural", rate="-15%"
-            )
+            communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-15%")
+
             audio_data = b""
             async for chunk in communicate.stream():
                 if chunk["type"] == "audio":
@@ -198,13 +199,13 @@ def render_screen(index):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
         msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
         current_audio_file = text_to_speech_file(msg)
-
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(value=""), 
+            gr.update(value=""),
             gr.update(visible=False), gr.update(visible=True),
-            gr.update(visible=False)
+            gr.update(visible=False),
+            gr.update(value=current_audio_file, autoplay=True)
         )
 
     screen = screens[index]
@@ -222,32 +223,32 @@ def render_screen(index):
     return (
         f"📖 {display}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(value=""), 
+        gr.update(value=""),
         gr.update(visible=True), gr.update(visible=False),
-        gr.update(visible=False)
+        gr.update(visible=False),
+        gr.update(value=current_audio_file, autoplay=True)
     )
 
 def process_question(question):
     global current_data, original_question
     if not question or not question.strip() or ".mp3" in question:
-        return "عذراً، لم أستلم سؤالاً صحيحاً.", *([gr.update(visible=False)] * 7)
+        return "عذراً، لم أستلم سؤالاً صحيحاً.", *([gr.update(visible=False)] * 8)
 
     original_question = question
-
     try:
         raw = ask_deepseek(question, "4")
         current_data = json.loads(clean_json(raw))
         if "screens" not in current_data or len(current_data["screens"]) < 1:
-            return "عذراً، لم أفهم السؤال.", *([gr.update(visible=False)] * 7)
+            return "عذراً، لم أفهم السؤال.", *([gr.update(visible=False)] * 8)
         return render_screen(0)
     except Exception as e:
-        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 7)
+        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 8)
 
 def check_answer(choice_index):
     global current_data, current_index, current_help_level
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
-        return "انتهى السؤال.", *([gr.update(visible=False)] * 7)
+        return "انتهى السؤال.", *([gr.update(visible=False)] * 8)
 
     screen = screens[current_index]
     options = screen.get("options", [])
@@ -262,13 +263,15 @@ def check_answer(choice_index):
         current_help_level += 1
 
     opts = get_options_buttons(screen)
+    audio_file = text_to_speech_file("اختر إجابة أخرى. " + help_text)
 
     return (
         f"📖 {format_text_rtl(screen.get('display_text', ''))}",
         opts[0], opts[1], opts[2], opts[3],
         gr.update(value=""),
         gr.update(visible=True), gr.update(visible=False),
-        gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})")
+        gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})"),
+        gr.update(value=audio_file, autoplay=True)
     )
 
 def use_help():
@@ -285,12 +288,6 @@ def use_help():
 
     return help_text, gr.update(visible=True, value=help_text)
 
-def play_audio():
-    global current_audio_file
-    if current_audio_file and os.path.exists(current_audio_file):
-        return current_audio_file
-    return None
-
 def reset_all():
     global current_data, current_index, current_help_level, original_question, current_audio_file
     current_data = {}
@@ -302,7 +299,7 @@ def reset_all():
     return (
         None, "", gr.update(visible=False), "",
         gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False)
+        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False)
     )
 
 rtl_css = """
@@ -338,9 +335,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    # ✅ مشغل صوتي مخفي، وزر واحد لتشغيل صوت المرحلة الحالية
-    audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=False)
-    listen_btn = gr.Button("🔊 استمع للسؤال", visible=False)
+    # مشغل صوتي مخفي ولكن يعمل (سنستخدم HTML أو Audio عادي)
+    audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=True)
 
     with gr.Row():
         help_btn = gr.Button("🆘 ساعدني", visible=False)
@@ -357,23 +353,21 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     confirm_voice_btn.click(
         process_question,
         [voice_question_display],
-        [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box]
+        [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box, audio_output]
     )
 
-    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
-    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
-    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
-    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box])
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box, audio_output])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box, audio_output])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box, audio_output])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box, audio_output])
 
     help_btn.click(use_help, None, [display, feedback_box])
-
-    listen_btn.click(play_audio, None, audio_output)
 
     new_page_btn.click(
         reset_all,
         None,
         [voice_input, voice_question_display, confirm_voice_btn, display,
-         opt0, opt1, opt2, opt3, listen_btn, help_btn, new_page_btn, feedback_box]
+         opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn, feedback_box]
     )
 
 if __name__ == "__main__":
