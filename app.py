@@ -10,8 +10,7 @@ import asyncio
 import edge_tts
 import re
 import speech_recognition as sr
-import uuid
-import time
+import base64
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -115,33 +114,35 @@ def clean_text_for_tts(text):
 
 def clean_voice_script(text, options):
     if not text: return ""
-    # إزالة أي خيار مطابق حرفياً (وليس أي جزء من النص)
     for opt in options:
         label = opt.get("label", "")
-        if label and len(label) > 3: # نتجاهل الخيارات القصيرة جداً
+        if label and len(label) > 3:
             text = text.replace(label, "")
-            
-    # إزالة رموز المقارنة فقط
     text = re.sub(r'[×÷=<>]', '', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-def text_to_speech_edge(text):
+# ✅ الحل الجذري: تحويل الصوت إلى Base64
+def text_to_speech_base64(text):
     if not text or not text.strip(): return None
     try:
         async def _generate():
-            unique_id = str(uuid.uuid4())
-            temp_dir = tempfile.gettempdir()
-            file_path = os.path.join(temp_dir, f"tts_{unique_id}.mp3")
-            
             cleaned_text = clean_text_for_tts(text)
             communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
-            await communicate.save(file_path)
-            # إضافة تأخير بسيط لضمان حفظ الملف
-            time.sleep(0.5)
-            return file_path
+            
+            # حفظ الصوت في الذاكرة ثم تحويله إلى Base64
+            audio_data = b""
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    audio_data += chunk["data"]
+            
+            if not audio_data:
+                return None
+            return base64.b64encode(audio_data).decode('utf-8')
         return asyncio.run(_generate())
-    except: return None
+    except Exception as e:
+        print(f"TTS Error: {e}")
+        return None
 
 def speech_to_text(audio_path):
     if not audio_path: return ""
@@ -176,11 +177,11 @@ def render_screen(index):
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
         msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
-        audio = text_to_speech_edge(msg)
+        audio_b64 = text_to_speech_base64(msg)
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(value=audio), 
+            gr.update(value=audio_b64), 
             gr.update(visible=False), gr.update(visible=True),
             gr.update(visible=False)
         )
@@ -191,19 +192,16 @@ def render_screen(index):
     display = format_text_rtl(screen.get("display_text", ""))
     
     voice_text = clean_voice_script(screen.get("voice_script", ""), screen.get("options", []))
-    
-    # إذا كان النص المنطوق فارغاً، نستخدم نص السؤال المعروض
     if not voice_text.strip():
         voice_text = display
         
-    audio = text_to_speech_edge(voice_text)
-    
+    audio_b64 = text_to_speech_base64(voice_text)
     opts = get_options_buttons(screen)
     
     return (
         f"📖 {display}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(value=audio), 
+        gr.update(value=audio_b64), 
         gr.update(visible=True), gr.update(visible=False),
         gr.update(visible=False)
     )
@@ -234,18 +232,17 @@ def check_answer(choice_index):
     
     if choice_index < len(options) and options[choice_index].get("is_correct"):
         return render_screen(current_index + 1)
-    
     else:
         help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة غير صحيحة. حاول مرة أخرى."))
         if current_help_level < 5: current_help_level += 1
         
-        audio = text_to_speech_edge("اختر إجابة أخرى. " + help_text)
+        audio_b64 = text_to_speech_base64("اختر إجابة أخرى. " + help_text)
         opts = get_options_buttons(screen)
         
         return (
             f"📖 {format_text_rtl(screen.get('display_text', ''))}",
             opts[0], opts[1], opts[2], opts[3],
-            gr.update(value=audio), 
+            gr.update(value=audio_b64), 
             gr.update(visible=True), gr.update(visible=False),
             gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})")
         )
@@ -256,8 +253,8 @@ def use_help():
     if not screens or current_index >= len(screens): return "لا يوجد سؤال.", gr.update(visible=False), gr.update(visible=False)
     help_text = format_text_rtl(screens[current_index].get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
     if current_help_level < 5: current_help_level += 1
-    audio = text_to_speech_edge(help_text)
-    return help_text, gr.update(value=audio), gr.update(visible=True, value=help_text)
+    audio_b64 = text_to_speech_base64(help_text)
+    return help_text, gr.update(value=audio_b64), gr.update(visible=True, value=help_text)
 
 def reset_all():
     global current_data, current_index, current_help_level, original_question
@@ -297,7 +294,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         opt2 = gr.Button("", visible=False)
         opt3 = gr.Button("", visible=False)
 
-    audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True) 
+    # ✅ مشغل صوتي مستقبل لـ Base64
+    audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True, type="filepath") 
 
     with gr.Row():
         help_btn = gr.Button("🆘 ساعدني", visible=False)
