@@ -111,7 +111,6 @@ def clean_text_for_tts(text):
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
     text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
-    # قراءة الكسور بالصيغة العادية (بسط على مقام)
     text = re.sub(r'(\d+)\s*/\s*(\d+)', r'\1 على \2', text)
     replacements = {"+": " زائد ", "-": " ناقص ", "×": " ضرب ", "÷": " قسمة ", "=": " يساوي ", ">": " أكبر من ", "<": " أصغر من "}
     for sym, word in replacements.items(): text = text.replace(sym, word)
@@ -136,8 +135,7 @@ def speech_to_text(audio_path):
             audio_data = recognizer.record(source)
             raw_text = recognizer.recognize_google(audio_data, language="ar-SA")
             fixed_text = fix_voice_text_with_ai(raw_text)
-            fixed_text = fixed_text.replace("علي", "على")
-            return fixed_text
+            return fixed_text.replace("علي", "على")
     except sr.UnknownValueError: return "عذراً، لم أتمكن من فهم الصوت."
     except sr.RequestError: return "عذراً، خدمة التعرف على الصوت غير متاحة."
     except Exception as e: return f"خطأ: {str(e)}"
@@ -217,17 +215,32 @@ def check_answer(choice_index):
     screen = screens[current_index]
     options = screen.get("options", [])
     
+    # إذا كانت الإجابة صحيحة
     if options[choice_index].get("is_correct"):
         audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
         if current_index + 1 >= len(screens):
             return render_screen(current_index + 1)
         else:
             return render_screen(current_index + 1)
+    
+    # إذا كانت الإجابة خاطئة
     else:
-        help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "ولا يهمك، جرّب مرة ثانية."))
-        if current_help_level < 5: current_help_level += 1
-        audio = text_to_speech_edge("ليس تماما. " + help_text)
-        return f"❌ ليس تمامًا. {help_text}", *([gr.update(visible=True)] * 4), gr.update(visible=True, value=audio), gr.update(visible=True)
+        help_text = format_text_rtl(screen.get(f"help_{current_help_level}", "الإجابة خاطئة. حاول مرة أخرى أو اضغط على زر المساعدة."))
+        if current_help_level < 5: 
+            current_help_level += 1
+        
+        # ✅ تشغيل الصوت الذي يوضح الخطأ
+        audio = text_to_speech_edge("إجابة غير صحيحة. " + help_text)
+        
+        # ✅ تحديث الأزرار لتظل مرئية وقابلة للضغط (نفس الخيارات)
+        opt_updates = get_options_buttons(screen)
+        
+        return (
+            f"❌ إجابة غير صحيحة. {help_text}", 
+            opt_updates[0], opt_updates[1], opt_updates[2], opt_updates[3], 
+            gr.update(visible=True, value=audio), 
+            gr.update(visible=True)
+        )
 
 def use_help():
     global current_data, current_index, current_help_level
@@ -309,18 +322,3 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
 
     confirm_voice_btn.click(process_question, [voice_question_display], [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
     
-    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
-    
-    help_btn.click(use_help, None, [feedback := gr.Markdown(visible=False), audio_output])
-    
-    new_page_btn.click(
-        reset_all, 
-        None, 
-        [voice_input, voice_question_display, confirm_voice_btn, display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
-    )
-
-if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
