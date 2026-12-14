@@ -245,7 +245,7 @@ def check_answer(choice_index):
             return (
                 f"🎉 **اكتمل الحل!**\n\n**الإجابة النهائية:** {final_ans}",
                 gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-                gr.update(visible=True, value=audio), 
+                gr.update(visible=True, value=audio),
                 gr.update(visible=False), 
                 gr.update(visible=True),  
                 gr.update(visible=True)   
@@ -299,8 +299,13 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         """
     )
     
-    gr.Markdown("### 📸 ارفع صورة سؤال من كتابك وانتظر ظهور الصورة لتحديد السؤال المطلوب")
-
+    # ✅ تم وضع المايكروفون في الأعلى كخيار أول
+    gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله وحله تلقائياً):")
+    voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
+    
+    gr.Markdown("---")
+    gr.Markdown("### 📸 أو ارفع صورة سؤال من كتابك:")
+    
     with gr.Row():
         image_input = gr.Image(label="📸 صورة صفحة الكتاب", type="filepath", sources=["upload"])
         with gr.Column():
@@ -325,19 +330,19 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
         same_page_btn = gr.Button("🔄 تدريب جديد (نفس الصفحة)", visible=False, variant="secondary")
         new_page_btn = gr.Button("🆕 سؤال جديد (صفحة أخرى)", visible=False, variant="secondary")
 
-    # قسم الإدخال الصوتي (معدل ليظهر المايك بوضوح)
-    gr.Markdown("---")
-    gr.Markdown("### 🎤 أو يمكنك قراءة السؤال بصوتك:")
-    voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال")
-    voice_btn = gr.Button("🎙️ تحويل الصوت إلى سؤال وبدء الحل", variant="secondary")
-    
+    # ✅ دالة معالجة الصوت التلقائية
     def process_voice(audio_path):
         text = speech_to_text(audio_path)
         if "خطأ" in text or "عذراً" in text or "لم يتم" in text:
             return text, *([gr.update(visible=False)] * 7)
         return text, *process_question(text)[1:]
 
-    voice_btn.click(process_voice, [voice_input], [extracted_question_display, display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn])
+    # ✅ ربط المايكروفون بحدث "التوقف عن التسجيل" (تلقائي)
+    voice_input.stop_recording(
+        fn=process_voice,
+        inputs=[voice_input],
+        outputs=[extracted_question_display, display, opt0, opt1, opt2, opt3, audio_output, same_page_btn, new_page_btn]
+    )
 
     def extract_question(image_path, question_number):
         if not image_path: return "⚠️ لم يتم رفع صورة.", gr.update(visible=False)
