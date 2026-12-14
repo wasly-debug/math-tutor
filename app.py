@@ -37,9 +37,6 @@ system_prompt = """
   ],
   "final_answer": "الإجابة النهائية للسؤال"
 }
-
-- الكسور تُكتب بصيغة 3/4 وليس LaTeX.
-- الأرقام عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
 """
 
 def clean_latex(text):
@@ -175,7 +172,7 @@ def render_screen(index):
         current_audio_file = text_to_speech_file(msg)
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
-            gr.update(value=f"{current_audio_file}?t={uuid.uuid4()}", visible=True),
+            gr.update(value=current_audio_file, visible=True),
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
             gr.update(visible=True, value="✅ أحسنت! انتهى السؤال. اضغط سؤال جديد للبدء.")
         )
@@ -194,7 +191,7 @@ def render_screen(index):
 
     return (
         f"📖 {display}",
-        gr.update(value=f"{current_audio_file}?t={uuid.uuid4()}", visible=True),
+        gr.update(value=current_audio_file, visible=True),
         opts[0], opts[1], opts[2], opts[3],
         gr.update(visible=True, value="")
     )
@@ -234,7 +231,7 @@ def check_answer(choice_index):
 
     return (
         f"📖 {format_text_rtl(screen.get('display_text', ''))}",
-        gr.update(value=f"{audio_file}?t={uuid.uuid4()}", visible=True),
+        gr.update(value=audio_file, visible=True),
         opts[0], opts[1], opts[2], opts[3],
         gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})")
     )
@@ -275,8 +272,8 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary", visible=False)
 
     display = gr.Markdown(label="السؤال")
-    audio_output = gr.Audio(label="🔊 اسمع", visible=False, autoplay=True)
-    feedback_box = gr.Textbox(label="رد المعلم", interactive=False, visible=False)
+    audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True)
+    feedback_box = gr.Textbox(label="رد المعلم", interactive=False, visible=True)
 
     with gr.Row():
         opt0 = gr.Button("", visible=False)
@@ -287,7 +284,7 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
 
     with gr.Row():
         help_btn = gr.Button("🆘 ساعدني", visible=False)
-        new_page_btn = gr.Button("🆕 سؤال جديد", visible=False)
+        new_page_btn = gr.Button("🆕 سؤال جديد", variant="secondary")
 
     def process_voice(audio_path):
         text = speech_to_text(audio_path)
