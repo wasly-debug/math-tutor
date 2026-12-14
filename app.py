@@ -38,7 +38,7 @@ system_prompt = """
     {
       "step": 1,
       "display_text": "نص السؤال",
-      "voice_script": "النص المنطوق (بدون رموز)",
+      "voice_script": "النص المنطوق (السؤال فقط، بدون الخيارات أو الرموز)",
       "options": [
         {"label": "خيار ١", "is_correct": false},
         {"label": "خيار ٢", "is_correct": true}
@@ -104,6 +104,7 @@ def ask_deepseek(question, grade="4"):
     return response.choices[0].message.content
 
 def clean_text_for_tts(text):
+    if not text: return ""
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
     text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
@@ -112,20 +113,34 @@ def clean_text_for_tts(text):
     for sym, word in replacements.items(): text = text.replace(sym, word)
     return text.strip()
 
+# ✅ دالة تنظيف النص قبل قراءته صوتياً
+def clean_voice_script(text, options):
+    if not text: return ""
+    
+    # إزالة أي خيار من النص المنطوق إذا كان موجوداً
+    for opt in options:
+        label = opt.get("label", "")
+        if label:
+            # إزالة النص المطابق للخيار
+            text = text.replace(label, "")
+            
+    # إزالة الرموز الرياضية والرموز الغريبة من النص المنطوق
+    text = re.sub(r'[×÷=<>]', '', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
+
 def text_to_speech_edge(text):
     if not text or not text.strip(): return None
     try:
         async def _generate():
             unique_id = str(uuid.uuid4())
-            # استخدام مجلد مؤقت مخصص
             temp_dir = tempfile.gettempdir()
             file_path = os.path.join(temp_dir, f"tts_{unique_id}.mp3")
             
             cleaned_text = clean_text_for_tts(text)
+            # إبطاء السرعة قليلاً لتحسين النطق
             communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-10%")
             await communicate.save(file_path)
-            
-            # إضافة تأخير بسيط للتأكد من حفظ الملف
             time.sleep(0.5)
             return file_path
         return asyncio.run(_generate())
@@ -177,7 +192,11 @@ def render_screen(index):
     current_index = index
     current_help_level = 1
     display = format_text_rtl(screen.get("display_text", ""))
-    audio = text_to_speech_edge(screen.get("voice_script", ""))
+    
+    # ✅ تنظيف النص المنطوق من الخيارات
+    voice_text = clean_voice_script(screen.get("voice_script", ""), screen.get("options", []))
+    audio = text_to_speech_edge(voice_text)
+    
     opts = get_options_buttons(screen)
     
     return (
