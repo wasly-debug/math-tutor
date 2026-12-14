@@ -107,13 +107,22 @@ def text_to_speech_edge(text):
         return asyncio.run(_generate())
     except: return None
 
+# ✅ دالة تحسين النص الصوتي (تحويل "على" إلى كسر)
+def improve_speech_text(text):
+    if not text:
+        return ""
+    # تحويل الكلمات إلى رموز رياضية
+    text = re.sub(r'(\d+)\s*(على|فوق|كسر)\s*(\d+)', r'\1/\3', text)
+    return text
+
 def speech_to_text(audio_path):
     if not audio_path: return ""
     recognizer = sr.Recognizer()
     try:
         with sr.AudioFile(audio_path) as source:
             audio_data = recognizer.record(source)
-            return recognizer.recognize_google(audio_data, language="ar-SA")
+            raw_text = recognizer.recognize_google(audio_data, language="ar-SA")
+            return improve_speech_text(raw_text)
     except sr.UnknownValueError: return "عذراً، لم أتمكن من فهم الصوت."
     except sr.RequestError: return "عذراً، خدمة التعرف على الصوت غير متاحة."
     except Exception as e: return f"خطأ: {str(e)}"
@@ -121,6 +130,7 @@ def speech_to_text(audio_path):
 current_data = {}
 current_index = 0
 current_help_level = 1
+original_question = ""
 
 def get_options_buttons(screen):
     options = screen.get("options", [])
@@ -133,15 +143,17 @@ def get_options_buttons(screen):
     return buttons
 
 def render_screen(index):
-    global current_data, current_index, current_help_level
+    global current_data, current_index, current_help_level, original_question
     screens = current_data.get("screens", [])
     
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", "تم الانتهاء من الحل."))
-        msg = f"الإجابة النهائية هي: {final_ans}"
+        # ✅ قراءة السؤال الأصلي مع الإجابة النهائية
+        msg = f"السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
         audio = text_to_speech_edge(msg)
+        
         return (
-            f"🎉 **اكتمل الحل!**\n\n**الإجابة النهائية:** {final_ans}",
+            f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
             gr.update(visible=True, value=audio), 
             gr.update(visible=False), 
@@ -165,10 +177,11 @@ def render_screen(index):
     )
 
 def process_question(question):
-    global current_data
+    global current_data, original_question
     if not question or not question.strip() or ".mp3" in question or "/tmp/" in question:
         return "عذراً، لم أستلم سؤالاً صحيحاً. يرجى المحاولة مرة أخرى.", *([gr.update(visible=False)] * 6)
     
+    original_question = question  # حفظ السؤال الأصلي
     try:
         raw = ask_deepseek(question, "4")
         cleaned = clean_json(raw)
@@ -193,14 +206,7 @@ def check_answer(choice_index):
     if options[choice_index].get("is_correct"):
         audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
         if current_index + 1 >= len(screens):
-            final_ans = format_text_rtl(current_data.get("final_answer", ""))
-            return (
-                f"🎉 **اكتمل الحل!**\n\n**الإجابة النهائية:** {final_ans}",
-                gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-                gr.update(visible=True, value=audio),
-                gr.update(visible=False), 
-                gr.update(visible=True)  
-            )
+            return render_screen(current_index + 1) # سيذهب لشاشة النهاية ويقرأ السؤال والإجابة
         else:
             return render_screen(current_index + 1)
     else:
@@ -219,26 +225,27 @@ def use_help():
     audio = text_to_speech_edge(help_text)
     return help_text, gr.update(visible=True, value=audio)
 
-# ✅ دالة مسح كل شيء للبدء من جديد (تسخدم لزر السؤال الجديد)
 def reset_all():
-    global current_data, current_index, current_help_level
-    current_data = {}; current_index = 0; current_help_level = 1
+    global current_data, current_index, current_help_level, original_question
+    current_data = {}; current_index = 0; current_help_level = 1; original_question = ""
     return (
-        None, # مسح الصوت
-        "",   # مسح مربع النص
-        gr.update(visible=False), # إخفاء زر بدء الحل
-        "",   # مسح السؤال المعروض
-        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), # إخفاء الخيارات
-        gr.update(visible=False), # إخفاء الصوت
-        gr.update(visible=False), # إخفاء زر ساعدني
-        gr.update(visible=False)  # إخفاء زر السؤال الجديد
+        None, "", gr.update(visible=False), "",
+        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
+        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False)
     )
 
+# ✅ CSS لتصغير صندوق الصوت
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
 button { direction: rtl !important; border-radius: 12px !important; font-weight: bold !important; background-color: #f3f4f6 !important; color: #1f2937 !important; outline: none !important; font-size: 22px !important; padding: 15px !important; letter-spacing: 2px !important;}
 .gr-audio { display: none !important; }
+/* تصغير ارتفاع صندوق التسجيل */
+.audio-container, .gr-audio-recorder {
+    min-height: 80px !important;
+    height: 80px !important;
+    padding: 5px !important;
+}
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
@@ -257,7 +264,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     
     gr.Markdown("### 🎤 اقرأ السؤال بصوتك (سيتم تحويله إلى نص):")
     
-    # واجهة الإدخال الصوتي فقط
     voice_input = gr.Audio(sources=["microphone"], type="filepath", label="اضغط على المايكروفون واقرأ السؤال، ثم توقف.")
     voice_question_display = gr.Textbox(label="السؤال المستخرج (يرجى التأكد من صحته، يمكنك تعديله)", interactive=True, lines=4)
     confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary", visible=False)
@@ -283,7 +289,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
             return text, gr.update(visible=False)
         return text, gr.update(visible=True)
 
-    # ربط الصوت بحدث التوقف عن التسجيل
     voice_input.stop_recording(
         fn=process_voice,
         inputs=[voice_input],
@@ -299,7 +304,6 @@ with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft(
     
     help_btn.click(use_help, None, [feedback := gr.Markdown(visible=False), audio_output])
     
-    # ربط زر السؤال الجديد بدالة المسح الشامل
     new_page_btn.click(
         reset_all, 
         None, 
