@@ -107,13 +107,38 @@ def text_to_speech_edge(text):
         return asyncio.run(_generate())
     except: return None
 
-# ✅ دالة تحسين النص الصوتي (تحويل "على" إلى كسر)
+# ✅ الحل الجذري: دالة تحويل النص الصوتي إلى صيغة رياضية
 def improve_speech_text(text):
     if not text:
         return ""
-    # تحويل الكلمات إلى رموز رياضية
-    text = re.sub(r'(\d+)\s*(على|فوق|كسر)\s*(\d+)', r'\1/\3', text)
-    return text
+    
+    # 1. تحويل الكلمات الشائعة للكسور
+    text = text.replace("نصف", "1/2")
+    text = text.replace("ربع", "1/4")
+    text = text.replace("ثلث", "1/3")
+    text = text.replace("ثلثين", "2/3")
+    text = text.replace("ثلاثة أرباع", "3/4")
+    text = text.replace("خمس", "1/5")
+    text = text.replace("سدس", "1/6")
+    text = text.replace("سبع", "1/7")
+    text = text.replace("ثمن", "1/8")
+    text = text.replace("تسع", "1/9")
+    text = text.replace("عشر", "1/10")
+
+    # 2. تحويل التعبيرات التي تحتوي على "على" أو "فوق" أو "كسر"
+    # مثال: "3 على 4" -> "3/4"
+    # مثال: "2 فوق 9" -> "2/9"
+    # مثال: "كسر 5 على 6" -> "5/6"
+    text = re.sub(r'(\d+)\s*(?:على|فوق|كسر)\s*(\d+)', r'\1/\2', text)
+    
+    # 3. تحويل الكلمات العربية للأرقام
+    text = text.replace("واحد", "1").replace("اثنان", "2").replace("اثنين", "2").replace("ثلاثة", "3").replace("أربعة", "4").replace("خمسة", "5").replace("ستة", "6").replace("سبعة", "7").replace("ثمانية", "8").replace("تسعة", "9").replace("عشرة", "10")
+    
+    # 4. إزالة أي أحرف غير مفهومة قد تنتج عن الصوت (مثل "أ" و "إ")
+    # (اختياري، يمكن تفعيله إذا كانت النتائج مشوشة)
+    # text = re.sub(r'[^\w\s\d/+\-×÷=]', '', text)
+
+    return text.strip()
 
 def speech_to_text(audio_path):
     if not audio_path: return ""
@@ -122,7 +147,9 @@ def speech_to_text(audio_path):
         with sr.AudioFile(audio_path) as source:
             audio_data = recognizer.record(source)
             raw_text = recognizer.recognize_google(audio_data, language="ar-SA")
-            return improve_speech_text(raw_text)
+            # تطبيق التحسين هنا
+            improved_text = improve_speech_text(raw_text)
+            return improved_text
     except sr.UnknownValueError: return "عذراً، لم أتمكن من فهم الصوت."
     except sr.RequestError: return "عذراً، خدمة التعرف على الصوت غير متاحة."
     except Exception as e: return f"خطأ: {str(e)}"
@@ -206,7 +233,7 @@ def check_answer(choice_index):
     if options[choice_index].get("is_correct"):
         audio = text_to_speech_edge("أحسنت! إجابة صحيحة.")
         if current_index + 1 >= len(screens):
-            return render_screen(current_index + 1) # سيذهب لشاشة النهاية ويقرأ السؤال والإجابة
+            return render_screen(current_index + 1)
         else:
             return render_screen(current_index + 1)
     else:
@@ -234,7 +261,6 @@ def reset_all():
         gr.update(visible=False), gr.update(visible=False), gr.update(visible=False)
     )
 
-# ✅ CSS لتصغير صندوق الصوت
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
 textarea, input[type="text"], .gr-input, .gr-box { direction: rtl !important; text-align: right !important; }
