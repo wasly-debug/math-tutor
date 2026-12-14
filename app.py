@@ -95,11 +95,19 @@ def ask_deepseek(question, grade="4"):
     )
     return response.choices[0].message.content
 
+# ✅ دالة تنظيف النص من رموز LaTeX
+def clean_latex(text):
+    if not text: return ""
+    text = re.sub(r'\\[\(\)\[\]{}]', '', text)
+    text = text.replace("\\times", "×").replace("\\div", "÷").replace("\\frac", "/")
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
+
 def clean_text_for_tts(text):
     if not text: return ""
     text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002702-\U000027B0\U0001F900-\U0001F9FF]+', '', text)
     text = force_arabic_numbers(text)
-    text = re.sub(r'\\\[|\\\]|\\frac|\\times|\\div', '', text)
+    text = clean_latex(text)
     text = re.sub(r'(\d+)\s*/\s*(\d+)', r'\1 على \2', text)
 
     replacements = {
@@ -134,15 +142,31 @@ def clean_voice_script(text, options):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-# ✅ تنظيف النص المستخرج من الصوت من رموز LaTeX
-def clean_extracted_question(text):
-    if not text: return ""
-    # إزالة رموز LaTeX مثل \( \) \[ \] \times \div \frac
-    text = re.sub(r'\\[\(\)\[\]{}]', '', text)
-    text = text.replace("\\times", "×").replace("\\div", "÷").replace("\\frac", "/")
-    # إزالة أي شرطة مائلة زائدة
-    text = re.sub(r'\s+', ' ', text).strip()
-    return text
+def text_to_speech_file(text):
+    if not text or not text.strip(): return None
+    try:
+        async def _generate():
+            cleaned_text = clean_text_for_tts(text)
+            communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-15%")
+
+            audio_data = b""
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    audio_data += chunk["data"]
+
+            if not audio_data:
+                return None
+
+            file_name = f"tts_{uuid.uuid4()}.mp3"
+            file_path = os.path.join(os.getcwd(), file_name)
+            with open(file_path, "wb") as f:
+                f.write(audio_data)
+
+            return file_path
+        return asyncio.run(_generate())
+    except Exception as e:
+        print("TTS Error:", e)
+        return None
 
 def speech_to_text(audio_path):
     if not audio_path: return ""
@@ -151,8 +175,7 @@ def speech_to_text(audio_path):
         with sr.AudioFile(audio_path) as source:
             audio_data = recognizer.record(source)
             raw_text = recognizer.recognize_google(audio_data, language="ar-SA")
-            # ✅ تنظيف النص من رموز LaTeX
-            cleaned_text = clean_extracted_question(raw_text)
+            cleaned_text = clean_latex(raw_text)
             return fix_voice_text_with_ai(cleaned_text)
     except sr.UnknownValueError:
         return "عذراً، لم أتمكن من فهم الصوت."
@@ -163,6 +186,7 @@ current_data = {}
 current_index = 0
 current_help_level = 1
 original_question = ""
+current_audio_file = None
 
 def get_options_buttons(screen):
     options = screen.get("options", [])
@@ -175,20 +199,19 @@ def get_options_buttons(screen):
     return buttons
 
 def render_screen(index):
-    global current_data, current_index, current_help_level, original_question
+    global current_data, current_index, current_help_level, original_question, current_audio_file
     screens = current_data.get("screens", [])
 
     if index >= len(screens):
         final_ans = format_text_rtl(current_data.get("final_answer", ""))
         msg = f"أحسنت! إجابة صحيحة. السؤال كان: {original_question}. والإجابة النهائية هي: {final_ans}"
-        audio_file = text_to_speech_edge_file(msg)
+        current_audio_file = text_to_speech_file(msg)
         return (
             f"🎉 **اكتمل الحل!**\n\n**السؤال:** {original_question}\n\n**الإجابة النهائية:** {final_ans}",
             gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-            gr.update(value=""), 
+            gr.update(value=current_audio_file),
             gr.update(visible=False), gr.update(visible=True),
-            gr.update(visible=False),
-            gr.update(value=audio_file, autoplay=True)
+            gr.update(visible=False)
         )
 
     screen = screens[index]
@@ -200,41 +223,39 @@ def render_screen(index):
     if not voice_text.strip():
         voice_text = display
 
-    audio_file = text_to_speech_edge_file(voice_text)
+    current_audio_file = text_to_speech_file(voice_text)
     opts = get_options_buttons(screen)
 
     return (
         f"📖 {display}",
         opts[0], opts[1], opts[2], opts[3],
-        gr.update(value=""),
+        gr.update(value=current_audio_file),
         gr.update(visible=True), gr.update(visible=False),
-        gr.update(visible=False),
-        gr.update(value=audio_file, autoplay=True)
+        gr.update(visible=False)
     )
 
 def process_question(question):
     global current_data, original_question
     if not question or not question.strip() or ".mp3" in question:
-        return "عذراً، لم أستلم سؤالاً صحيحاً.", *([gr.update(visible=False)] * 8)
+        return "عذراً، لم أستلم سؤالاً صحيحاً.", *([gr.update(visible=False)] * 7)
 
-    # ✅ تنظيف النص قبل إرساله
-    question = clean_extracted_question(question)
+    question = clean_latex(question)
     original_question = question
 
     try:
         raw = ask_deepseek(question, "4")
         current_data = json.loads(clean_json(raw))
         if "screens" not in current_data or len(current_data["screens"]) < 1:
-            return "عذراً، لم أفهم السؤال.", *([gr.update(visible=False)] * 8)
+            return "عذراً، لم أفهم السؤال.", *([gr.update(visible=False)] * 7)
         return render_screen(0)
     except Exception as e:
-        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 8)
+        return f"عذراً، حدث خطأ: {str(e)}", *([gr.update(visible=False)] * 7)
 
 def check_answer(choice_index):
     global current_data, current_index, current_help_level
     screens = current_data.get("screens", [])
     if not screens or current_index >= len(screens):
-        return "انتهى السؤال.", *([gr.update(visible=False)] * 8)
+        return "انتهى السؤال.", *([gr.update(visible=False)] * 7)
 
     screen = screens[current_index]
     options = screen.get("options", [])
@@ -249,15 +270,13 @@ def check_answer(choice_index):
         current_help_level += 1
 
     opts = get_options_buttons(screen)
-    audio_file = text_to_speech_edge_file("اختر إجابة أخرى. " + help_text)
 
     return (
         f"📖 {format_text_rtl(screen.get('display_text', ''))}",
         opts[0], opts[1], opts[2], opts[3],
         gr.update(value=""),
         gr.update(visible=True), gr.update(visible=False),
-        gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})"),
-        gr.update(value=audio_file, autoplay=True)
+        gr.update(visible=True, value=f"🔄 اختر إجابة أخرى. (تلميح: {help_text})")
     )
 
 def use_help():
@@ -275,21 +294,18 @@ def use_help():
     return help_text, gr.update(visible=True, value=help_text)
 
 def reset_all():
-    global current_data, current_index, current_help_level, original_question
+    global current_data, current_index, current_help_level, original_question, current_audio_file
     current_data = {}
     current_index = 0
     current_help_level = 1
     original_question = ""
+    current_audio_file = None
 
     return (
         None, "", gr.update(visible=False), "",
         gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
-        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False)
+        gr.update(visible=False), gr.update(visible=False), gr.update(visible=False)
     )
-
-# دالة صوتية بديلة (تستخدم نفس الآلية السابقة)
-def text_to_speech_edge_file(text):
-    return None  # سيتم استبدالها بالدالة المناسبة
 
 rtl_css = """
 body, .gradio-container { direction: rtl !important; text-align: right !important; font-family: 'Tajawal', sans-serif; }
@@ -298,5 +314,65 @@ button { direction: rtl !important; border-radius: 12px !important; font-weight:
 """
 
 with gr.Blocks(title="رفيقك في الرياضيات", theme=gr.themes.Soft()) as demo:
-    # ... (باقي الواجهة كما هي في الكود السابق)
-    pass
+    gr.Markdown("""
+        <div style="text-align: center; line-height: 1.6;">
+            <h3 style="margin-bottom: 0;">المملكة العربية السعودية</h3>
+            <h4 style="margin: 0;">وزارة التعليم</h4>
+            <h5 style="margin: 0;">الإدارة العامة للتعليم بجازان</h5>
+            <h5 style="margin: 0; color: #4b5563;">مدرسة أبو الجهوة الابتدائية</h5>
+            <p style="margin-top: 10px; font-weight: bold; color: #1d4ed8;">فكرة وتصميم معلم الرياضيات / محمد واصلي</p>
+            <hr style="border: 1px solid #e5e7eb; margin: 15px 0;">
+        </div>
+    """)
+
+    gr.Markdown("### 🎤 اقرأ السؤال بصوتك:")
+    voice_input = gr.Audio(sources=["microphone"], type="filepath", label="تحدث ثم توقف.")
+    voice_question_display = gr.Textbox(label="السؤال المستخرج (يمكنك تعديله)", interactive=True, lines=4)
+    confirm_voice_btn = gr.Button("✅ ابدأ حل هذا السؤال", variant="primary", visible=False)
+
+    display = gr.Markdown(label="السؤال")
+    feedback_box = gr.Textbox(label="رد المعلم", interactive=False, visible=False)
+
+    with gr.Row():
+        opt0 = gr.Button("", visible=False)
+        opt1 = gr.Button("", visible=False)
+    with gr.Row():
+        opt2 = gr.Button("", visible=False)
+        opt3 = gr.Button("", visible=False)
+
+    audio_output = gr.Audio(label="🔊 اسمع", visible=True, autoplay=True)
+
+    with gr.Row():
+        help_btn = gr.Button("🆘 ساعدني", visible=False)
+        new_page_btn = gr.Button("🆕 سؤال جديد", visible=False)
+
+    def process_voice(audio_path):
+        text = speech_to_text(audio_path)
+        if "خطأ" in text or "عذراً" in text or ".mp3" in text:
+            return text, gr.update(visible=False)
+        return text, gr.update(visible=True)
+
+    voice_input.stop_recording(process_voice, [voice_input], [voice_question_display, confirm_voice_btn])
+
+    confirm_voice_btn.click(
+        process_question,
+        [voice_question_display],
+        [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
+    )
+
+    opt0.click(lambda: check_answer(0), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt1.click(lambda: check_answer(1), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt2.click(lambda: check_answer(2), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+    opt3.click(lambda: check_answer(3), None, [display, opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn])
+
+    help_btn.click(use_help, None, [display, feedback_box])
+
+    new_page_btn.click(
+        reset_all,
+        None,
+        [voice_input, voice_question_display, confirm_voice_btn, display,
+         opt0, opt1, opt2, opt3, audio_output, help_btn, new_page_btn]
+    )
+
+if __name__ == "__main__":
+    demo.launch(server_name="0.0.0.0", server_port=int(os.environ.get("PORT", 7860)))
