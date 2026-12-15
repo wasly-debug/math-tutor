@@ -17,12 +17,14 @@ system_prompt = """
 إذا سأل الطالب عن موضوع آخر، اعتذر بلطف واختصار.
 قسّم الحل إلى خطوتين على الأقل.
 
+⚠️ تنبيه: قد يأتيك السؤال من تحويل صوتي، فقد يحتوي على أخطاء إملائية بسيطة أو كسور غير واضحة. حاول فهم القصد الرياضي وتصحيحه ذهنيًا قبل الحل.
+
 أخرج JSON فقط بهذه البنية:
 {
   "screens": [
     {
       "step": 1,
-      "display_text": "نص السؤال",
+      "display_text": "نص السؤال (مُصححًا)",
       "voice_script": "النص المنطوق (بدون الخيارات)",
       "options": [
         {"label": "خيار ١", "is_correct": false},
@@ -37,6 +39,9 @@ system_prompt = """
   ],
   "final_answer": "الإجابة النهائية للسؤال"
 }
+
+- الكسور تُكتب بصيغة 3/4 وليس LaTeX.
+- الأرقام عربية مشرقية (٠١٢٣٤٥٦٧٨٩).
 """
 
 def clean_latex(text):
@@ -73,22 +78,10 @@ def ask_deepseek(question, grade="4"):
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"الطالب في الصف {grade}. {question}"}
         ],
-        stream=False
+        stream=False,
+        max_tokens=1500  # ✅ تحديد طول الإخراج لتقليل الاستهلاك
     )
     return response.choices[0].message.content
-
-def fix_voice_text_with_ai(raw_text):
-    if not raw_text: return ""
-    prompt = f"النص التالي مستخرج من صوت طالب. أعد صياغته كسؤال رياضي سليم ومفهوم. أعد السؤال فقط. النص: {raw_text}"
-    try:
-        response = client.chat.completions.create(
-            model="deepseek-flash",
-            messages=[{"role": "user", "content": prompt}],
-            stream=False
-        )
-        return response.choices[0].message.content.strip()
-    except:
-        return raw_text
 
 def clean_text_for_tts(text):
     if not text: return ""
@@ -134,6 +127,7 @@ def text_to_speech_file(text):
         print("TTS Error:", e)
         return None
 
+# ✅ تعديل: speech_to_text تعيد النص الخام (بدون استدعاء DeepSeek)
 def speech_to_text(audio_path):
     if not audio_path: return ""
     recognizer = sr.Recognizer()
@@ -141,7 +135,8 @@ def speech_to_text(audio_path):
         with sr.AudioFile(audio_path) as source:
             audio_data = recognizer.record(source)
             raw_text = recognizer.recognize_google(audio_data, language="ar-SA")
-            return fix_voice_text_with_ai(clean_latex(raw_text))
+            # فقط تنظيف LaTeX، بدون تصحيح AI
+            return clean_latex(raw_text)
     except sr.UnknownValueError:
         return "عذراً، لم أتمكن من فهم الصوت."
     except Exception as e:
