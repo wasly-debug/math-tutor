@@ -3,7 +3,7 @@ load_dotenv()
 
 import gradio as gr
 from openai import OpenAI
-import os, json, asyncio, edge_tts, re, uuid, speech_recognition as sr
+import os, json, asyncio, edge_tts, re, uuid, speech_recognition as sr, time
 
 api_key = os.getenv("DEEPSEEK_API_KEY")
 if not api_key:
@@ -79,7 +79,7 @@ def ask_deepseek(question, grade="4"):
             {"role": "user", "content": f"الطالب في الصف {grade}. {question}"}
         ],
         stream=False,
-        max_tokens=1500  # ✅ تحديد طول الإخراج لتقليل الاستهلاك
+        max_tokens=1500
     )
     return response.choices[0].message.content
 
@@ -111,6 +111,17 @@ def text_to_speech_file(text):
     if not text or not text.strip(): return None
     try:
         async def _generate():
+            # ✅ حذف ملفات TTS القديمة (أكثر من 30 دقيقة)
+            try:
+                now = time.time()
+                for f in os.listdir(os.getcwd()):
+                    if f.startswith("tts_") and f.endswith(".mp3"):
+                        f_path = os.path.join(os.getcwd(), f)
+                        if now - os.path.getmtime(f_path) > 1800:
+                            os.remove(f_path)
+            except:
+                pass
+
             cleaned_text = clean_text_for_tts(text)
             communicate = edge_tts.Communicate(cleaned_text, "ar-SA-HamedNeural", rate="-15%")
             audio_data = b""
@@ -127,7 +138,6 @@ def text_to_speech_file(text):
         print("TTS Error:", e)
         return None
 
-# ✅ تعديل: speech_to_text تعيد النص الخام (بدون استدعاء DeepSeek)
 def speech_to_text(audio_path):
     if not audio_path: return ""
     recognizer = sr.Recognizer()
@@ -135,7 +145,12 @@ def speech_to_text(audio_path):
         with sr.AudioFile(audio_path) as source:
             audio_data = recognizer.record(source)
             raw_text = recognizer.recognize_google(audio_data, language="ar-SA")
-            # فقط تنظيف LaTeX، بدون تصحيح AI
+            # ✅ حذف ملف التسجيل الصوتي بعد الانتهاء
+            try:
+                if os.path.exists(audio_path):
+                    os.remove(audio_path)
+            except:
+                pass
             return clean_latex(raw_text)
     except sr.UnknownValueError:
         return "عذراً، لم أتمكن من فهم الصوت."
